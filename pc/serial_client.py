@@ -7,10 +7,11 @@ from typing import Any
 import serial
 from serial.tools import list_ports
 
+
 if __package__:
-    from .binary_stream_protocol import MixedStreamParser, StreamError
+    from .protocol import AsciiStreamParser, StreamError
 else:
-    from binary_stream_protocol import MixedStreamParser, StreamError
+    from protocol import AsciiStreamParser, StreamError
 
 
 class SerialClient:
@@ -46,6 +47,9 @@ class SerialClient:
             timeout=0.05,
             write_timeout=0.5,
         )
+        # Remove stale bytes from a previous firmware/session before RESET_SESSION.
+        self.serial.reset_input_buffer()
+        self.serial.reset_output_buffer()
         self._stop.clear()
         self._keepalive_enabled.clear()
         serial_port = self.serial
@@ -85,21 +89,19 @@ class SerialClient:
             self._keepalive_enabled.clear()
 
     def _reader(self, serial_port: serial.Serial) -> None:
-        parser = MixedStreamParser()
+        parser = AsciiStreamParser()
         while (
             not self._stop.is_set()
             and self.serial is serial_port
             and serial_port.is_open
         ):
             try:
-                data = serial_port.read(256)
+                data = serial_port.read(512)
                 if not data:
                     continue
                 for kind, value in parser.feed(data):
                     if kind == "ascii":
                         self.on_record({"kind": "ascii_rx", "line": value})
-                    elif kind == "binary":
-                        self.on_record({"kind": "binary_rx", "frame": value})
                     else:
                         assert isinstance(value, StreamError)
                         self.on_record(
@@ -149,7 +151,7 @@ class SerialClient:
     def _send_to(self, serial_port: serial.Serial, line: str, source: str) -> None:
         if self.serial is not serial_port or not serial_port.is_open:
             raise RuntimeError("Serial port is not connected")
-        payload = (line.rstrip() + "\n").encode("utf-8")
+        payload = (line.rstrip() + "\n").encode("ascii")
         with self._tx_lock:
             if self.serial is not serial_port or not serial_port.is_open:
                 raise RuntimeError("Serial port is not connected")

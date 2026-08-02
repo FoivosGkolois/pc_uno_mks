@@ -60,9 +60,9 @@ checks: list[tuple[bool, str]] = [
      "K_MUTEX_DEFINE(shared_mutex)" in uno and
      "void serviceUsbOutput()" in uno,
      "UNO Q isolates MKS control from USB/GUI service"),
-    ("usb_binary_queue" in uno and "kUsbBinaryQueueDepth" in uno and
-     "usb_critical_queue" in uno and "PcBinaryProtocol.h" in uno,
-     "Bounded compact telemetry queue and bounded critical queue"),
+    ("usb_telemetry_queue" in uno and "kUsbTelemetryQueueDepth" in uno and
+     "usb_critical_queue" in uno and "PcBinaryProtocol.h" not in uno,
+     "PC transport is bounded line-based ASCII with a separate critical queue"),
     ("TimedTestController" in uno and "START_TEST" in uno and
      "TEST_COMPLETE" in uno,
      "Timed test state machine runs on UNO Q"),
@@ -73,7 +73,7 @@ checks: list[tuple[bool, str]] = [
     ("MIN_FOC_PERIOD_US = 500" in mks and '"foc_period_us": 500' in
      CONFIG.read_text(encoding="utf-8"),
      "FOC period floor and default are 500 us"),
-    ("if parsed.tag != \"SAMPLE\"" in app and
+    ('parsed.tag not in {"SAMPLE", "T", "L"}' in app and
      "effort_requested" not in (ROOT / "pc" / "session_logger.py").read_text(encoding="utf-8"),
      "Events are not spammed by telemetry and requested effort is not repeated"),
     ("_keepalive_worker" in serial_client and

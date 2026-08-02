@@ -11,13 +11,11 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
 if __package__:
-    from .binary_stream_protocol import BinaryFrame
     from .config_model import ToolConfig, load_config, save_config
     from .protocol import build_command, microseconds, milli, parse_line
     from .serial_client import SerialClient
     from .session_logger import SessionLogger
 else:
-    from binary_stream_protocol import BinaryFrame
     from config_model import ToolConfig, load_config, save_config
     from protocol import build_command, microseconds, milli, parse_line
     from serial_client import SerialClient
@@ -86,18 +84,20 @@ class RuntimeApp(tk.Tk):
         self.plot_finish_deadline = 0.0
         self.plot_t0_mks_ms: int | None = None
         self.last_sample_seq: int | None = None
-        self.last_pc_binary_seq: int | None = None
+        self.last_pc_ascii_seq: int | None = None
         self.dropped_samples = 0
-        self.pc_binary_drops = 0
+        self.pc_ascii_drops = 0
         self.latest_live_text = "No telemetry yet"
         self.last_live_update = 0.0
         self.vars: dict[str, tk.Variable] = {}
 
         self.t0_host = time.monotonic()
-        self.t = deque(maxlen=2500)
-        self.iq_target = deque(maxlen=2500)
-        self.iq = deque(maxlen=2500)
-        self.id_current = deque(maxlen=2500)
+        # Keep the complete high-resolution test trace. At 100 Hz this covers
+        # up to five minutes, well above the configured standalone test window.
+        self.t = deque(maxlen=30000)
+        self.iq_target = deque(maxlen=30000)
+        self.iq = deque(maxlen=30000)
+        self.id_current = deque(maxlen=30000)
 
         self._build_style()
         self._build_ui()
@@ -412,8 +412,8 @@ class RuntimeApp(tk.Tk):
             self.initialized = False
             self._set_enabled_state(False)
             self.fault = "NONE"
-            self.last_pc_binary_seq = None
-            self.pc_binary_drops = 0
+            self.last_pc_ascii_seq = None
+            self.pc_ascii_drops = 0
             self._reset_live_data()
             self.client.connect(self.port_combo.get())
             folder = self.logger.start(self.cfg.to_dict())
@@ -688,13 +688,18 @@ class RuntimeApp(tk.Tk):
         )
 
     def _pump_serial(self):
-        while True:
+        # Bound GUI-thread work per callback. The serial reader remains fully
+        # independent; a temporary backlog is drained over successive callbacks
+        # instead of freezing Tkinter in one unbounded loop.
+        processed = 0
+        while processed < 500:
             try:
                 record = self.rx.get_nowait()
             except queue.Empty:
                 break
             self._handle_transport_record(record)
-        self.after(20, self._pump_serial)
+            processed += 1
+        self.after(1 if not self.rx.empty() else 20, self._pump_serial)
 
     def _handle_transport_record(self, record: dict[str, object]):
         kind = str(record.get("kind", ""))
@@ -715,17 +720,12 @@ class RuntimeApp(tk.Tk):
                 "raw": line,
             })
             return
-        if kind == "binary_rx":
-            frame = record.get("frame")
-            if isinstance(frame, BinaryFrame):
-                self._handle_binary_frame(frame)
-            return
         if kind == "transport_error":
             code = str(record.get("code", "TRANSPORT_ERROR"))
             detail = str(record.get("detail", ""))
             self.logger.pc_uno({
                 "direction": "UNO_TO_PC",
-                "transport": "MIXED_STREAM",
+                "transport": "ASCII_STREAM",
                 "record_type": "ERROR",
                 "status": code,
                 "detail": detail,
@@ -744,19 +744,22 @@ class RuntimeApp(tk.Tk):
     def _handle_line(self, line: str):
         parsed = parse_line(line)
         command_id = parsed.values.get("id", "") if parsed else ""
+        frame_seq = parsed.values.get("pc_frame_seq", "") if parsed else ""
+        transport = "ASCII_COMPACT" if parsed and parsed.tag in {"T", "L"} else "ASCII"
         self.logger.pc_uno({
             "direction": "UNO_TO_PC",
-            "transport": "ASCII",
+            "transport": transport,
             "record_type": parsed.tag if parsed else "UNPARSED",
+            "frame_seq": frame_seq,
             "command_id": command_id,
             "status": "PARSE_OK" if parsed else "PARSE_FAIL",
             "raw": line,
         })
         if parsed is None:
-            self._log_local(line)
+            self._log_local(f"ASCII_PARSE_FAIL,raw={line}")
             return
         values = parsed.values
-        if parsed.tag != "SAMPLE":
+        if parsed.tag not in {"SAMPLE", "T", "L"}:
             self._log_local(line)
 
         if parsed.tag == "CLIENT_ERROR":
@@ -798,8 +801,15 @@ class RuntimeApp(tk.Tk):
             self._update_state(values)
             return
 
-        if parsed.tag == "SAMPLE":
+        if parsed.tag in {"SAMPLE", "T"}:
+            if parsed.tag == "T":
+                self._track_pc_ascii_frame(values)
             self._handle_sample(dict(values))
+            return
+
+        if parsed.tag == "L":
+            self._track_pc_ascii_frame(values)
+            self._handle_link_diagnostics(values)
             return
 
         if parsed.tag == "EVENT":
@@ -824,7 +834,7 @@ class RuntimeApp(tk.Tk):
                 self.status_var.set("TEST RUNNING — RAMP DOWN")
             elif name in {"TEST_COMPLETE", "TEST_ABORTED"}:
                 self.plot_finish_pending = True
-                self.plot_finish_deadline = time.monotonic() + 0.75
+                self.plot_finish_deadline = time.monotonic() + 15.0
                 self.status_var.set(
                     "TEST COMPLETE — WAITING FOR FINAL ZERO SAMPLE"
                     if name == "TEST_COMPLETE"
@@ -843,51 +853,38 @@ class RuntimeApp(tk.Tk):
                 self._redraw()
             return
 
-    def _handle_binary_frame(self, frame: BinaryFrame):
-        if self.last_pc_binary_seq is not None:
-            expected = (self.last_pc_binary_seq + 1) & 0xFFFF
-            gap = (frame.frame_sequence - expected) & 0xFFFF
-            if 0 < gap < 0x8000:
-                self.pc_binary_drops += gap
-        self.last_pc_binary_seq = frame.frame_sequence
-
-        self.logger.pc_uno({
-            "direction": "UNO_TO_PC",
-            "transport": "COBS_CRC16_BINARY",
-            "record_type": frame.frame_type,
-            "frame_seq": frame.frame_sequence,
-            "status": "CRC_OK",
-            "detail": f"pc_sequence_gaps={self.pc_binary_drops}",
-        })
-
-        if frame.frame_type == "TELEMETRY":
-            sample = dict(frame.values)
-            sample["pc_frame_seq"] = frame.frame_sequence
-            self._handle_sample(sample)
+    def _track_pc_ascii_frame(self, values: dict[str, object]) -> None:
+        sequence = int(values.get("pc_frame_seq", 0))
+        if sequence <= 0:
             return
+        if self.last_pc_ascii_seq is not None:
+            expected = (self.last_pc_ascii_seq + 1) & 0xFFFF
+            gap = (sequence - expected) & 0xFFFF
+            if 0 < gap < 0x8000:
+                self.pc_ascii_drops += gap
+        self.last_pc_ascii_seq = sequence
 
-        if frame.frame_type == "LINK_DIAGNOSTICS":
-            values = frame.values
-            self.logger.uno_mks({
-                "record_type": "LINK_DIAGNOSTICS",
-                "direction": "BIDIRECTIONAL_SUMMARY",
-                "mks_t_ms": values.get("t_ms", ""),
-                "sequence": values.get("mks_telemetry_last_seq", ""),
-                "last_control_sequence": values.get("mks_last_control_seq_received", ""),
-                "control_frames_sent": values.get("uno_control_frames_sent", ""),
-                "control_frames_received": values.get("mks_control_frames_received", ""),
-                "sequence_gaps": values.get("mks_telemetry_gaps", ""),
-                "uno_rx_errors": values.get("uno_mks_rx_error_total", ""),
-                "mks_rx_errors": values.get("mks_rx_error_total", ""),
-                "uno_tx_errors": values.get("uno_link_tx_errors", ""),
-                "mks_tx_errors": values.get("mks_tx_errors", ""),
-                "max_control_gap_us": values.get("uno_max_control_gap_us", ""),
-                "command_age_ms": values.get("mks_command_age_ms", ""),
-                "usb_frames_produced": values.get("usb_binary_frames_produced", ""),
-                "usb_frames_sent": values.get("usb_binary_frames_sent", ""),
-                "usb_frames_dropped": values.get("usb_binary_frames_dropped", ""),
-                "status": "OK",
-            })
+    def _handle_link_diagnostics(self, values: dict[str, object]) -> None:
+        self.logger.uno_mks({
+            "record_type": "LINK_DIAGNOSTICS",
+            "direction": "BIDIRECTIONAL_SUMMARY",
+            "mks_t_ms": values.get("t_ms", ""),
+            "sequence": values.get("mks_telemetry_last_seq", ""),
+            "last_control_sequence": values.get("mks_last_control_seq_received", ""),
+            "control_frames_sent": values.get("uno_control_frames_sent", ""),
+            "control_frames_received": values.get("mks_control_frames_received", ""),
+            "sequence_gaps": values.get("mks_telemetry_gaps", ""),
+            "uno_rx_errors": values.get("uno_mks_rx_error_total", ""),
+            "mks_rx_errors": values.get("mks_rx_error_total", ""),
+            "uno_tx_errors": values.get("uno_link_tx_errors", ""),
+            "mks_tx_errors": values.get("mks_tx_errors", ""),
+            "max_control_gap_us": values.get("uno_max_control_gap_us", ""),
+            "command_age_ms": values.get("mks_command_age_ms", ""),
+            "usb_frames_produced": values.get("usb_ascii_frames_produced", ""),
+            "usb_frames_sent": values.get("usb_ascii_frames_sent", ""),
+            "usb_frames_dropped": values.get("usb_ascii_frames_dropped", ""),
+            "status": "OK",
+        })
 
     def _update_state(self, values: dict[str, object]):
         if "initialized" in values:
@@ -965,7 +962,7 @@ class RuntimeApp(tk.Tk):
             f"Motor enabled: {self.enabled} | fault={fault}\n"
             f"Iq target / measured / Id: {target_iq:+.4f} / {iq:+.4f} / {id_current:+.4f} A\n"
             f"MKS telemetry sequence: {sequence} | missing MKS samples: {self.dropped_samples}\n"
-            f"PC binary sequence gaps: {self.pc_binary_drops}\n"
+            f"PC ASCII sequence gaps: {self.pc_ascii_drops}\n"
             f"Last control sequence seen by MKS: {int(sample.get('mks_last_control_seq', 0))}\n"
         )
 
@@ -991,9 +988,9 @@ class RuntimeApp(tk.Tk):
             self.live_text.delete("1.0", "end")
             self.live_text.insert("end", self.latest_live_text)
             self.last_live_update = now
-        if self.plot_active and now - self.last_plot >= 0.05:
-            self._redraw()
-            self.last_plot = now
+        # Do not redraw continuously during acquisition. Collect every 100 Hz
+        # sample, then render the complete high-resolution trace once the final
+        # zero sample arrives. This avoids GUI work competing with serial parsing.
         self.after(50, self._periodic)
 
     def _refresh_pending_done(self, name: str, extra_s: float):
@@ -1021,16 +1018,18 @@ class RuntimeApp(tk.Tk):
             return
         self.current_ax.clear()
         self._style_axis(self.current_fig, self.current_ax, "Time [s]", "Current [A]")
-        self.current_ax.plot(self.t, self.iq_target, label="Iq target")
-        self.current_ax.plot(self.t, self.iq, label="Iq measured")
-        self.current_ax.plot(self.t, self.id_current, label="Id")
+        self.current_ax.plot(self.t, self.iq_target, label="Iq target", linewidth=1.4)
+        self.current_ax.plot(self.t, self.iq, label="Iq measured", linewidth=1.2)
+        self.current_ax.plot(self.t, self.id_current, label="Id", linewidth=1.0)
+        self.current_ax.margins(x=0.01)
         self.current_ax.legend(facecolor=PANEL, labelcolor=TEXT)
         self.current_fig.tight_layout()
         self.current_canvas.draw_idle()
 
         self.command_ax.clear()
         self._style_axis(self.command_fig, self.command_ax, "MKS test time [s]", "Iq target [A]")
-        self.command_ax.plot(self.t, self.iq_target, label="Iq target [A]")
+        self.command_ax.plot(self.t, self.iq_target, label="Iq target [A]", linewidth=1.4)
+        self.command_ax.margins(x=0.01)
         self.command_ax.legend(facecolor=PANEL, labelcolor=TEXT)
         self.command_fig.tight_layout()
         self.command_canvas.draw_idle()

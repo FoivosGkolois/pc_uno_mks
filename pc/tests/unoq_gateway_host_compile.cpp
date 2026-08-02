@@ -124,22 +124,23 @@ int main() {
   assert((control_packet.flags & binary_link::kControlFlagActive) != 0);
   assert(control_packet.payload_length == binary_link::kControlPayloadSize);
 
-  uint8_t pc_payload[pc_binary::kTelemetryPayloadSize]{};
-  binary_link::Encoder pc_encoder(pc_payload, sizeof(pc_payload));
-  pc_encoder.putU16(1);
-  pc_encoder.putU32(100);
-  pc_encoder.putI16(10);
-  pc_encoder.putI16(9);
-  pc_encoder.putI16(0);
-  pc_encoder.putU8(0);
-  pc_encoder.putU16(control_sequence);
-  assert(pc_encoder.size() == pc_binary::kTelemetryPayloadSize);
-  assert(enqueueUsbBinary(pc_binary::FrameType::TELEMETRY,
-                          pc_payload, static_cast<uint8_t>(pc_encoder.size())));
+  usb_critical_head = usb_critical_tail = usb_critical_count = 0;
+  clearUsbTelemetryQueue();
+  usb_tx_state = UsbTxState{};
+  assert(enqueueUsbTelemetry("T,1,1,100,10,9,0,0,1"));
   assert(enqueueUsb("DONE,id=10,name=INIT_FOC,result=PASS", true));
-  assert(usb_binary_frames_produced == 1);
-  assert(usb_binary_frames_dropped == 0);
+  assert(usb_ascii_frames_produced == 1);
+  assert(usb_ascii_frames_dropped == 0);
   assert(usb_critical_drops == 0);
+  Serial.clear();
+  serviceUsbOutput();
+  const std::string first_record(Serial.bytes.begin(), Serial.bytes.end());
+  assert(first_record == "DONE,id=10,name=INIT_FOC,result=PASS\n");
+  Serial.clear();
+  serviceUsbOutput();
+  const std::string second_record(Serial.bytes.begin(), Serial.bytes.end());
+  assert(second_record == "T,1,1,100,10,9,0,0,1\n");
+  assert(usb_ascii_frames_sent == 1);
   // Simulate a blocked PC/USB path for one second. The isolated link service
   // must still emit the 100 Hz control stream because serviceUsbOutput() is
   // deliberately not called in this interval.

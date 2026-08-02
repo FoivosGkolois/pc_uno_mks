@@ -92,6 +92,16 @@ class FirmwareInvariantTests(unittest.TestCase):
         self.assertIn("char line[pc_ascii::kLineCapacity]", UNO)
         self.assertIn("GATEWAY_LINK", UNO)
 
+    def test_usb_telemetry_is_batched_without_test_start_queue_clear(self):
+        self.assertIn("kUsbTxBatchCapacity = 4096", UNO)
+        self.assertIn("kUsbTelemetryBatchMaxRecords = 96", UNO)
+        self.assertIn("telemetry_records", UNO)
+        control = body(UNO, "serviceControlStream")
+        self.assertNotIn("clearUsbTelemetryQueue", control)
+        usb = body(UNO, "serviceUsbOutput")
+        for forbidden in ("delay(", "flush(", "while ("):
+            self.assertNotIn(forbidden, usb)
+
 
 if __name__ == "__main__":
     unittest.main()

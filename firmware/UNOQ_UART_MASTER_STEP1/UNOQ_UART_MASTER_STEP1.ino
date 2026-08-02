@@ -1,7 +1,6 @@
 #include <Arduino.h>
 #include "BinaryLinkProtocol.h"
 #include "PcAsciiProtocol.h"
-#include "PcBinaryProtocol.h"
 #include "GatewayRuntimeLogic.h"
 
 #if defined(ARDUINO_UNO_Q) && !defined(GATEWAY_HOST_TEST)
@@ -12,7 +11,8 @@
   UNO Q / UNO R4 gateway for the V10-style PC GUI.
 
   PC <-> gateway:
-    Readable newline-delimited ASCII, unchanged for the GUI.
+    Newline-delimited ASCII. Commands/events remain readable; 100 Hz
+    telemetry uses compact positional T/L records with fixed field order.
 
   Gateway <-> MKS:
     Compact binary COBS frames with CRC16 and explicit serialization.
@@ -79,11 +79,13 @@ constexpr int32_t kMaxIqMa = 4000;
 constexpr uint32_t kMinTestDurationMs = 200;
 constexpr uint32_t kMaxTestDurationMs = 120000;
 constexpr size_t kUsbCriticalQueueDepth = 32;
-constexpr size_t kUsbBinaryQueueDepth = 256;
+constexpr size_t kUsbTelemetryQueueDepth = 256;
+constexpr size_t kUsbTelemetryLineCapacity = 128;
+constexpr size_t kUsbTxBatchCapacity = 4096;
+constexpr size_t kUsbTelemetryBatchMaxRecords = 96;
 constexpr size_t kPcCommandQueueDepth = 8;
 constexpr size_t kLinkRxByteBudget = 256;
 constexpr size_t kUsbRxByteBudget = 128;
-constexpr size_t kUsbTxChunkBytes = 32;
 
 struct UsbCommand {
   uint32_t id = 0;
@@ -135,16 +137,15 @@ struct UsbLine {
   char text[pc_ascii::kLineCapacity] = "";
 };
 
-struct UsbBinaryFrame {
-  uint8_t bytes[pc_binary::kMaxWireFrameSize]{};
-  uint8_t length = 0;
+struct UsbTelemetryLine {
+  char text[kUsbTelemetryLineCapacity] = "";
 };
 
 struct UsbTxState {
-  uint8_t bytes[pc_ascii::kLineCapacity + 1]{};
+  uint8_t bytes[kUsbTxBatchCapacity]{};
   uint16_t length = 0;
   uint16_t offset = 0;
-  bool binary = false;
+  uint16_t telemetry_records = 0;
 };
 
 struct MksLinkDiagnostics {
@@ -180,10 +181,10 @@ UsbLine usb_critical_queue[kUsbCriticalQueueDepth];
 size_t usb_critical_head = 0;
 size_t usb_critical_tail = 0;
 size_t usb_critical_count = 0;
-UsbBinaryFrame usb_binary_queue[kUsbBinaryQueueDepth];
-size_t usb_binary_head = 0;
-size_t usb_binary_tail = 0;
-size_t usb_binary_count = 0;
+UsbTelemetryLine usb_telemetry_queue[kUsbTelemetryQueueDepth];
+size_t usb_telemetry_head = 0;
+size_t usb_telemetry_tail = 0;
+size_t usb_telemetry_count = 0;
 
 UsbCommand pc_command_queue[kPcCommandQueueDepth];
 size_t pc_command_head = 0;
@@ -223,13 +224,13 @@ uint32_t transaction_retries = 0;
 uint32_t control_frames_sent = 0;
 uint32_t control_frames_late = 0;
 uint32_t max_control_gap_us = 0;
-uint32_t usb_binary_frames_produced = 0;
-uint32_t usb_binary_frames_sent = 0;
-uint32_t usb_binary_frames_dropped = 0;
+uint32_t usb_ascii_frames_produced = 0;
+uint32_t usb_ascii_frames_sent = 0;
+uint32_t usb_ascii_frames_dropped = 0;
 uint32_t usb_critical_drops = 0;
 uint32_t usb_queue_peak = 0;
 uint32_t pc_command_drops = 0;
-uint16_t pc_binary_sequence = 0;
+uint16_t pc_ascii_sequence = 0;
 uint16_t last_mks_telemetry_sequence = 0;
 bool mks_telemetry_sequence_seen = false;
 uint32_t mks_telemetry_sequence_gaps = 0;
@@ -413,51 +414,53 @@ bool takeUsbCritical(UsbLine& output) {
   return true;
 }
 
-void clearUsbBinaryQueue() {
+void clearUsbTelemetryQueue() {
   lockShared();
-  usb_binary_head = 0;
-  usb_binary_tail = 0;
-  usb_binary_count = 0;
+  usb_telemetry_head = 0;
+  usb_telemetry_tail = 0;
+  usb_telemetry_count = 0;
   unlockShared();
 }
 
-bool enqueueUsbBinary(pc_binary::FrameType type,
-                      const uint8_t* payload, uint8_t payload_length) {
-  UsbBinaryFrame frame;
-  ++pc_binary_sequence;
-  if (pc_binary_sequence == 0) ++pc_binary_sequence;
-  const size_t wire_length = pc_binary::encodeFrame(
-      type, pc_binary_sequence, payload, payload_length,
-      frame.bytes, sizeof(frame.bytes));
-  ++usb_binary_frames_produced;
-  if (wire_length == 0 || wire_length > 255u) {
-    ++usb_binary_frames_dropped;
+uint16_t nextPcAsciiSequence() {
+  ++pc_ascii_sequence;
+  if (pc_ascii_sequence == 0) ++pc_ascii_sequence;
+  return pc_ascii_sequence;
+}
+
+bool enqueueUsbTelemetry(const char* line) {
+  if (line == nullptr) return false;
+  ++usb_ascii_frames_produced;
+
+  UsbTelemetryLine frame;
+  if (!pc_ascii::copyText(frame.text, sizeof(frame.text), line)) {
+    ++usb_ascii_frames_dropped;
     return false;
   }
-  frame.length = static_cast<uint8_t>(wire_length);
 
   lockShared();
-  if (usb_binary_count >= kUsbBinaryQueueDepth) {
-    usb_binary_head = (usb_binary_head + 1u) % kUsbBinaryQueueDepth;
-    --usb_binary_count;
-    ++usb_binary_frames_dropped;
+  if (usb_telemetry_count >= kUsbTelemetryQueueDepth) {
+    usb_telemetry_head = (usb_telemetry_head + 1u) % kUsbTelemetryQueueDepth;
+    --usb_telemetry_count;
+    ++usb_ascii_frames_dropped;
   }
-  usb_binary_queue[usb_binary_tail] = frame;
-  usb_binary_tail = (usb_binary_tail + 1u) % kUsbBinaryQueueDepth;
-  ++usb_binary_count;
+  usb_telemetry_queue[usb_telemetry_tail] = frame;
+  usb_telemetry_tail = (usb_telemetry_tail + 1u) % kUsbTelemetryQueueDepth;
+  ++usb_telemetry_count;
+  if (usb_telemetry_count > usb_queue_peak) usb_queue_peak = usb_telemetry_count;
   unlockShared();
   return true;
 }
 
-bool takeUsbBinary(UsbBinaryFrame& output) {
+bool takeUsbTelemetry(UsbTelemetryLine& output) {
   lockShared();
-  if (usb_binary_count == 0) {
+  if (usb_telemetry_count == 0) {
     unlockShared();
     return false;
   }
-  output = usb_binary_queue[usb_binary_head];
-  usb_binary_head = (usb_binary_head + 1u) % kUsbBinaryQueueDepth;
-  --usb_binary_count;
+  output = usb_telemetry_queue[usb_telemetry_head];
+  usb_telemetry_head = (usb_telemetry_head + 1u) % kUsbTelemetryQueueDepth;
+  --usb_telemetry_count;
   unlockShared();
   return true;
 }
@@ -465,6 +468,7 @@ bool takeUsbBinary(UsbBinaryFrame& output) {
 bool loadNextUsbRecord() {
   if (usb_tx_state.length != 0) return true;
 
+  // Critical records remain first and are never mixed with telemetry.
   UsbLine line;
   if (takeUsbCritical(line)) {
     const size_t text_length = strnlen(line.text, pc_ascii::kLineCapacity - 1);
@@ -472,30 +476,44 @@ bool loadNextUsbRecord() {
     usb_tx_state.bytes[text_length] = '\n';
     usb_tx_state.length = static_cast<uint16_t>(text_length + 1u);
     usb_tx_state.offset = 0;
-    usb_tx_state.binary = false;
+    usb_tx_state.telemetry_records = 0;
     return true;
   }
 
-  UsbBinaryFrame frame;
-  if (!takeUsbBinary(frame)) return false;
-  memcpy(usb_tx_state.bytes, frame.bytes, frame.length);
-  usb_tx_state.length = frame.length;
+  // Batch many compact telemetry lines into one bounded USB write. This removes
+  // the large per-write overhead observed on UNO Q while keeping the operation
+  // isolated from the independent MKS/control task.
+  size_t batch_length = 0;
+  uint16_t record_count = 0;
+  while (record_count < kUsbTelemetryBatchMaxRecords &&
+         batch_length + kUsbTelemetryLineCapacity + 1u <= sizeof(usb_tx_state.bytes)) {
+    UsbTelemetryLine frame;
+    if (!takeUsbTelemetry(frame)) break;
+    const size_t text_length = strnlen(frame.text, sizeof(frame.text) - 1u);
+    memcpy(usb_tx_state.bytes + batch_length, frame.text, text_length);
+    batch_length += text_length;
+    usb_tx_state.bytes[batch_length++] = '\n';
+    ++record_count;
+  }
+  if (record_count == 0) return false;
+
+  usb_tx_state.length = static_cast<uint16_t>(batch_length);
   usb_tx_state.offset = 0;
-  usb_tx_state.binary = true;
+  usb_tx_state.telemetry_records = record_count;
   return true;
 }
 
 void serviceUsbOutput() {
-  // One bounded chunk per pass. The PC parser reconstructs fragmented ASCII
-  // lines and binary COBS frames, so no application-level wait or flush exists.
+  // One bounded record/batch per pass. A rare partial driver write resumes on
+  // the next pass; there is no busy-wait, flush, delay or queue-draining loop.
   if (!loadNextUsbRecord()) return;
   const size_t remaining = usb_tx_state.length - usb_tx_state.offset;
-  const size_t chunk = remaining < kUsbTxChunkBytes ? remaining : kUsbTxChunkBytes;
-  const size_t written = Serial.write(usb_tx_state.bytes + usb_tx_state.offset, chunk);
+  const size_t written = Serial.write(usb_tx_state.bytes + usb_tx_state.offset,
+                                      remaining);
   if (written == 0) return;
   usb_tx_state.offset = static_cast<uint16_t>(usb_tx_state.offset + written);
   if (usb_tx_state.offset < usb_tx_state.length) return;
-  if (usb_tx_state.binary) ++usb_binary_frames_sent;
+  usb_ascii_frames_sent += usb_tx_state.telemetry_records;
   usb_tx_state = UsbTxState{};
 }
 
@@ -590,7 +608,8 @@ void printGatewayHello() {
   char line[300]{};
   snprintf(line, sizeof(line),
            "HELLO,firmware=GATEWAY_DETERMINISTIC_V3,board=%s,pc=USB_SERIAL,"
-           "link=%s,baud=%lu,protocol=COBS_CRC16_BINARY_V2,max_wire_frame=%lu",
+           "link=%s,baud=%lu,protocol=COBS_CRC16_BINARY_V2,"
+           "pc_protocol=ASCII_LINE_V1,max_wire_frame=%lu",
            kGatewayBoardName, kGatewayLinkName,
            static_cast<unsigned long>(kLinkBaud),
            static_cast<unsigned long>(binary_link::kMaxWireFrameSize));
@@ -620,7 +639,7 @@ void printGatewayLinkDiagnostics() {
   const binary_link::ReceiverStats& stats = link_receiver.stats();
   lockShared();
   const size_t critical_count = usb_critical_count;
-  const size_t binary_count = usb_binary_count;
+  const size_t telemetry_count = usb_telemetry_count;
   const size_t command_count = pc_command_count;
   unlockShared();
 
@@ -647,16 +666,16 @@ void printGatewayLinkDiagnostics() {
 
   char queue_line[pc_ascii::kLineCapacity]{};
   snprintf(queue_line, sizeof(queue_line),
-           "GATEWAY_QUEUES,usb_critical=%lu,usb_binary=%lu,"
-           "usb_queue_peak=%lu,usb_binary_produced=%lu,usb_binary_sent=%lu,"
-           "usb_binary_dropped=%lu,usb_critical_drops=%lu,"
+           "GATEWAY_QUEUES,usb_critical=%lu,usb_telemetry=%lu,"
+           "usb_queue_peak=%lu,usb_ascii_produced=%lu,usb_ascii_sent=%lu,"
+           "usb_ascii_dropped=%lu,usb_critical_drops=%lu,"
            "pc_commands=%lu,pc_command_drops=%lu",
            static_cast<unsigned long>(critical_count),
-           static_cast<unsigned long>(binary_count),
+           static_cast<unsigned long>(telemetry_count),
            static_cast<unsigned long>(usb_queue_peak),
-           static_cast<unsigned long>(usb_binary_frames_produced),
-           static_cast<unsigned long>(usb_binary_frames_sent),
-           static_cast<unsigned long>(usb_binary_frames_dropped),
+           static_cast<unsigned long>(usb_ascii_frames_produced),
+           static_cast<unsigned long>(usb_ascii_frames_sent),
+           static_cast<unsigned long>(usb_ascii_frames_dropped),
            static_cast<unsigned long>(usb_critical_drops),
            static_cast<unsigned long>(command_count),
            static_cast<unsigned long>(pc_command_drops));
@@ -760,13 +779,13 @@ void clearGatewaySession() {
   control_frames_sent = 0;
   control_frames_late = 0;
   max_control_gap_us = 0;
-  usb_binary_frames_produced = 0;
-  usb_binary_frames_sent = 0;
-  usb_binary_frames_dropped = 0;
+  usb_ascii_frames_produced = 0;
+  usb_ascii_frames_sent = 0;
+  usb_ascii_frames_dropped = 0;
   usb_critical_drops = 0;
   usb_queue_peak = 0;
   pc_command_drops = 0;
-  pc_binary_sequence = 0;
+  pc_ascii_sequence = 0;
   last_mks_telemetry_sequence = 0;
   mks_telemetry_sequence_seen = false;
   mks_telemetry_sequence_gaps = 0;
@@ -777,9 +796,9 @@ void clearGatewaySession() {
   usb_critical_head = 0;
   usb_critical_tail = 0;
   usb_critical_count = 0;
-  usb_binary_head = 0;
-  usb_binary_tail = 0;
-  usb_binary_count = 0;
+  usb_telemetry_head = 0;
+  usb_telemetry_tail = 0;
+  usb_telemetry_count = 0;
   pc_command_head = 0;
   pc_command_tail = 0;
   pc_command_count = 0;
@@ -1314,30 +1333,33 @@ void enqueuePcLinkDiagnostics() {
   const binary_link::ReceiverStats& uno_rx = link_receiver.stats();
   const uint32_t uno_rx_error_total = uno_rx.cobs_errors + uno_rx.crc_errors +
       uno_rx.format_errors + uno_rx.overflow_errors;
+  const uint16_t frame_sequence = nextPcAsciiSequence();
 
-  uint8_t payload[pc_binary::kLinkDiagnosticsPayloadSize]{};
-  Encoder e(payload, sizeof(payload));
-  e.putU32(millis());
-  e.putU16(control_sequence);
-  e.putU32(control_frames_sent);
-  e.putU16(pc_binary::clampU16(control_frames_late));
-  e.putU16(pc_binary::clampU16(max_control_gap_us));
-  e.putU16(pc_binary::clampU16(link_tx_errors));
-  e.putU16(pc_binary::clampU16(uno_rx_error_total));
-  e.putU16(latest_mks_link_diagnostics.last_control_sequence_received);
-  e.putU32(latest_mks_link_diagnostics.control_frames_received);
-  e.putU16(latest_mks_link_diagnostics.rx_error_total);
-  e.putU16(latest_mks_link_diagnostics.tx_errors);
-  e.putU16(latest_mks_link_diagnostics.command_age_ms);
-  e.putU16(last_mks_telemetry_sequence);
-  e.putU32(mks_telemetry_sequence_gaps);
-  e.putU32(usb_binary_frames_produced);
-  e.putU32(usb_binary_frames_sent);
-  e.putU32(usb_binary_frames_dropped);
-  e.putU16(pc_binary::clampU16(usb_critical_drops));
-  if (e.ok() && e.size() == pc_binary::kLinkDiagnosticsPayloadSize) {
-    enqueueUsbBinary(pc_binary::FrameType::LINK_DIAGNOSTICS,
-                     payload, static_cast<uint8_t>(e.size()));
+  char line[pc_ascii::kLineCapacity]{};
+  const int length = snprintf(
+      line, sizeof(line),
+      "L,%u,%lu,%u,%lu,%lu,%lu,%lu,%lu,%u,%lu,%u,%u,%u,%u,%lu,%lu,%lu,%lu,%lu",
+      frame_sequence,
+      static_cast<unsigned long>(millis()),
+      control_sequence,
+      static_cast<unsigned long>(control_frames_sent),
+      static_cast<unsigned long>(control_frames_late),
+      static_cast<unsigned long>(max_control_gap_us),
+      static_cast<unsigned long>(link_tx_errors),
+      static_cast<unsigned long>(uno_rx_error_total),
+      latest_mks_link_diagnostics.last_control_sequence_received,
+      static_cast<unsigned long>(latest_mks_link_diagnostics.control_frames_received),
+      latest_mks_link_diagnostics.rx_error_total,
+      latest_mks_link_diagnostics.tx_errors,
+      latest_mks_link_diagnostics.command_age_ms,
+      last_mks_telemetry_sequence,
+      static_cast<unsigned long>(mks_telemetry_sequence_gaps),
+      static_cast<unsigned long>(usb_ascii_frames_produced),
+      static_cast<unsigned long>(usb_ascii_frames_sent),
+      static_cast<unsigned long>(usb_ascii_frames_dropped),
+      static_cast<unsigned long>(usb_critical_drops));
+  if (length > 0 && static_cast<size_t>(length) < sizeof(line)) {
+    enqueueUsbTelemetry(line);
   }
 }
 
@@ -1362,18 +1384,17 @@ void handleTelemetry(const Packet& packet) {
   mks_fault = static_cast<FaultCode>(fault_raw);
   if (mks_fault != FaultCode::NONE) enterFault(mks_fault);
 
-  uint8_t payload[pc_binary::kTelemetryPayloadSize]{};
-  Encoder e(payload, sizeof(payload));
-  e.putU16(packet.sequence);
-  e.putU32(t_ms);
-  e.putI16(target_ma);
-  e.putI16(iq_ma);
-  e.putI16(id_ma);
-  e.putU8(fault_raw);
-  e.putU16(last_control_sequence_received);
-  if (e.ok() && e.size() == pc_binary::kTelemetryPayloadSize) {
-    enqueueUsbBinary(pc_binary::FrameType::TELEMETRY,
-                     payload, static_cast<uint8_t>(e.size()));
+  const uint16_t frame_sequence = nextPcAsciiSequence();
+  char line[kUsbTelemetryLineCapacity]{};
+  const int length = snprintf(
+      line, sizeof(line), "T,%u,%u,%lu,%d,%d,%d,%u,%u",
+      frame_sequence, packet.sequence, static_cast<unsigned long>(t_ms),
+      target_ma, iq_ma, id_ma, fault_raw, last_control_sequence_received);
+  if (length > 0 && static_cast<size_t>(length) < sizeof(line)) {
+    enqueueUsbTelemetry(line);
+  } else {
+    ++usb_ascii_frames_produced;
+    ++usb_ascii_frames_dropped;
   }
 }
 
@@ -1666,7 +1687,6 @@ void serviceControlStream() {
     if (gateway_mode == GatewayMode::ENABLED && timed_test.active()) {
       if (test_start_event_pending) {
         test_start_event_pending = false;
-        clearUsbBinaryQueue();
         char detail[160]{};
         snprintf(detail, sizeof(detail),
                  "EFFORT_MILLI_%ld_HOLD_MS_%lu_IQ_LIMIT_MA_%ld_SLEW_MA_S_%ld",

@@ -127,9 +127,11 @@ int main() {
   usb_critical_head = usb_critical_tail = usb_critical_count = 0;
   clearUsbTelemetryQueue();
   usb_tx_state = UsbTxState{};
-  assert(enqueueUsbTelemetry("T,1,1,100,10,9,0,0,1"));
+  test_capture_count = 1;
+  test_dump_index = 0;
+  test_dump_active = true;
+  test_capture_buffer[0] = TestCaptureSample{1, 100, 10, 9, 0, 0, 1};
   assert(enqueueUsb("DONE,id=10,name=INIT_FOC,result=PASS", true));
-  assert(usb_ascii_frames_produced == 1);
   assert(usb_ascii_frames_dropped == 0);
   assert(usb_critical_drops == 0);
   Serial.clear();
@@ -138,8 +140,10 @@ int main() {
   assert(first_record == "DONE,id=10,name=INIT_FOC,result=PASS\n");
   Serial.clear();
   serviceUsbOutput();
-  const std::string second_record(Serial.bytes.begin(), Serial.bytes.end());
-  assert(second_record == "T,1,1,100,10,9,0,0,1\n");
+  assert(!Serial.bytes.empty());
+  assert(Serial.bytes.front() == 0x00);
+  assert(Serial.bytes[1] == pc_binary::kMarker);
+  assert(Serial.bytes.back() == 0x00);
   assert(usb_ascii_frames_sent == 1);
   // Simulate a blocked PC/USB path for one second. The isolated link service
   // must still emit the 100 Hz control stream because serviceUsbOutput() is

@@ -722,6 +722,27 @@ class RuntimeApp(tk.Tk):
         if kind == "ascii_rx":
             self._handle_line(str(record.get("line", "")))
             return
+        if kind == "binary_rx":
+            frame_type = str(record.get("frame_type", ""))
+            frame_sequence = int(record.get("frame_sequence", 0))
+            values = dict(record.get("values", {}))
+            values["pc_frame_seq"] = frame_sequence
+            if not self.session_sync_complete:
+                self.pre_sync_discarded += 1
+                return
+            self.logger.pc_uno({
+                "direction": "UNO_TO_PC",
+                "transport": "BINARY_V1",
+                "record_type": frame_type,
+                "frame_seq": frame_sequence,
+                "status": "CRC_OK",
+            })
+            self._track_pc_ascii_frame(values)
+            if frame_type == "TELEMETRY":
+                self._handle_sample(values)
+            elif frame_type == "LINK_DIAGNOSTICS":
+                self._handle_link_diagnostics(values)
+            return
         if kind == "ascii_tx":
             line = str(record.get("line", ""))
             parsed = parse_line(line)

@@ -9,9 +9,9 @@ from serial.tools import list_ports
 
 
 if __package__:
-    from .protocol import AsciiStreamParser, StreamError
+    from .binary_stream_protocol import BinaryFrame, MixedStreamParser, StreamError
 else:
-    from protocol import AsciiStreamParser, StreamError
+    from binary_stream_protocol import BinaryFrame, MixedStreamParser, StreamError
 
 
 class SerialClient:
@@ -89,7 +89,7 @@ class SerialClient:
             self._keepalive_enabled.clear()
 
     def _reader(self, serial_port: serial.Serial) -> None:
-        parser = AsciiStreamParser()
+        parser = MixedStreamParser()
         while (
             not self._stop.is_set()
             and self.serial is serial_port
@@ -102,6 +102,16 @@ class SerialClient:
                 for kind, value in parser.feed(data):
                     if kind == "ascii":
                         self.on_record({"kind": "ascii_rx", "line": value})
+                    elif kind == "binary":
+                        assert isinstance(value, BinaryFrame)
+                        self.on_record(
+                            {
+                                "kind": "binary_rx",
+                                "frame_type": value.frame_type,
+                                "frame_sequence": value.frame_sequence,
+                                "values": dict(value.values),
+                            }
+                        )
                     else:
                         assert isinstance(value, StreamError)
                         self.on_record(

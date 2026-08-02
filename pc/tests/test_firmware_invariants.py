@@ -92,12 +92,15 @@ class FirmwareInvariantTests(unittest.TestCase):
         self.assertIn("char line[pc_ascii::kLineCapacity]", UNO)
         self.assertIn("GATEWAY_LINK", UNO)
 
-    def test_usb_telemetry_is_batched_without_test_start_queue_clear(self):
-        self.assertIn("kUsbTxBatchCapacity = 4096", UNO)
-        self.assertIn("kUsbTelemetryBatchMaxRecords = 96", UNO)
-        self.assertIn("telemetry_records", UNO)
-        control = body(UNO, "serviceControlStream")
-        self.assertNotIn("clearUsbTelemetryQueue", control)
+    def test_usb_transport_is_compact_event_driven_and_command_first(self):
+        self.assertIn('#include "PcBinaryProtocol.h"', UNO)
+        self.assertIn("appendTestDumpFrame", UNO)
+        self.assertIn("encodeLinkDiagnosticsFrame", UNO)
+        self.assertNotIn("kUsbTelemetryQueueDepth", UNO)
+        telemetry = body(UNO, "handleTelemetry")
+        self.assertIn("intentionally not streamed", telemetry)
+        loop = body(UNO, "loop")
+        self.assertLess(loop.index("pollUsb();"), loop.index("serviceUsbOutput();"))
         usb = body(UNO, "serviceUsbOutput")
         for forbidden in ("delay(", "flush(", "while ("):
             self.assertNotIn(forbidden, usb)

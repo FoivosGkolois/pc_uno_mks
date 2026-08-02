@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import hashlib
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+UNO_PATH = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "UNOQ_UART_MASTER_STEP1.ino"
+MKS_PATH = ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "MKS_UART_SLAVE_STEP1.ino"
+UNO_HEADER_PATH = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "BinaryLinkProtocol.h"
+MKS_HEADER_PATH = ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "BinaryLinkProtocol.h"
+UNO = UNO_PATH.read_text(encoding="utf-8")
+MKS = MKS_PATH.read_text(encoding="utf-8")
+HEADER = UNO_HEADER_PATH.read_text(encoding="utf-8")
+
+
+def body(source: str, function_name: str) -> str:
+    match = re.search(rf"\b(?:void|bool|ReasonCode)\s+{re.escape(function_name)}\s*\([^)]*\)\s*\{{", source)
+    if not match:
+        raise AssertionError(f"Function not found: {function_name}")
+    start = match.end()
+    depth = 1
+    index = start
+    while index < len(source) and depth:
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+        index += 1
+    return source[start:index - 1]
+
+
+class FirmwareInvariantTests(unittest.TestCase):
+    def test_shared_protocol_is_byte_identical(self):
+        self.assertEqual(
+            hashlib.sha256(UNO_HEADER_PATH.read_bytes()).digest(),
+            hashlib.sha256(MKS_HEADER_PATH.read_bytes()).digest(),
+        )
+
+    def test_binary_frame_fits_unoq_default_buffer(self):
+        self.assertIn("kMaxWireFrameSize <= 64", HEADER)
+        self.assertIn("COBS", HEADER)
+        self.assertIn("crc16CcittFalse", HEADER)
+        self.assertIn("No raw C/C++ structs", HEADER)
+
+    def test_gateway_owns_effort_and_slew(self):
+        self.assertIn("requested_effort_milli", UNO)
+        self.assertIn("slew_ma_s", UNO)
+        self.assertIn("MessageType::CONTROL_CMD", UNO)
+        self.assertNotIn('SET_EFFORT', MKS)
+
+    def test_both_watchdogs_exist(self):
+        self.assertIn("kPcTimeoutMs", UNO)
+        self.assertIn("COMMAND_TIMEOUT_MS", MKS)
+        self.assertIn("FaultCode::COMMAND_TIMEOUT", MKS)
+
+    def test_safe_default_output_flow(self):
+        self.assertIn("hardOutputsOff();", body(MKS, "setup"))
+        init_body = body(MKS, "initializeFOC")
+        self.assertIn("motor.disable();", init_body)
+        self.assertIn("hardOutputsOff();", init_body)
+        self.assertIn("MOTOR_ENABLED_AT_ZERO", MKS)
+
+    def test_no_uart_in_fast_task(self):
+        for function_name in ("runFastStep", "focTask"):
+            fast = body(MKS, function_name)
+            for forbidden in ("Serial.", "LinkSerial.", "sendPacketNow", "queueReliable"):
+                self.assertNotIn(forbidden, fast)
+
+    def test_init_is_event_based_not_polled(self):
+        init_request = UNO[UNO.index('strcmp(cmd.name, "INIT_FOC")'):
+                           UNO.index('strcmp(cmd.name, "APPLY_PI")')]
+        self.assertNotIn("STATUS_REQ", init_request)
+        self.assertIn("INIT_STARTED", UNO)
+        self.assertIn("INIT_PROGRESS", UNO)
+        self.assertIn("INIT_RESULT", UNO)
+
+    def test_no_bench_or_voltage_runtime(self):
+        for forbidden in ("RUN_CURRENT_BENCH", "RUN_VOLTAGE", "VOLTAGE_TIMED"):
+            self.assertNotIn(forbidden, MKS)
+            self.assertNotIn(forbidden, UNO)
+
+    def test_init_progress_is_sparse_and_all_stages_are_recorded(self):
+        progress = body(MKS, "sendInitProgress")
+        self.assertIn("recordDiagnostic(stage, value)", progress)
+        self.assertIn("AS5600_STATUS", progress)
+        self.assertIn("MOTOR_INIT_FOC", progress)
+        self.assertIn("INIT_COMPLETE_MOTOR_DISABLED", progress)
+
+    def test_gateway_status_lines_fit_ascii_transport(self):
+        self.assertIn("char line[pc_ascii::kLineCapacity]", UNO)
+        self.assertIn("GATEWAY_LINK", UNO)
+
+
+if __name__ == "__main__":
+    unittest.main()

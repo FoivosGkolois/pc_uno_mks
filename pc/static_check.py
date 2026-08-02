@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+import ast
+import hashlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+UNO_PATH = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "UNOQ_UART_MASTER_STEP1.ino"
+MKS_PATH = ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "MKS_UART_SLAVE_STEP1.ino"
+UNO_HEADER = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "BinaryLinkProtocol.h"
+MKS_HEADER = ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "BinaryLinkProtocol.h"
+APP = ROOT / "pc" / "app.py"
+CONFIG = ROOT / "config" / "user_settings.json"
+SERIAL_CLIENT = ROOT / "pc" / "serial_client.py"
+
+uno = UNO_PATH.read_text(encoding="utf-8")
+mks = MKS_PATH.read_text(encoding="utf-8")
+header = UNO_HEADER.read_text(encoding="utf-8")
+app = APP.read_text(encoding="utf-8")
+serial_client = SERIAL_CLIENT.read_text(encoding="utf-8")
+
+checks: list[tuple[bool, str]] = [
+    ("strtok_r" not in uno and "strtof" not in uno,
+     "Gateway avoids unavailable Zephyr parsers"),
+    (hashlib.sha256(UNO_HEADER.read_bytes()).digest() ==
+     hashlib.sha256(MKS_HEADER.read_bytes()).digest(),
+     "UNO/MKS binary protocol headers are identical"),
+    ("kMaxWireFrameSize <= 64" in header and "COBS" in header,
+     "Every internal frame fits the UNO Q default RX buffer"),
+    ("kPcTimeoutMs" in uno and "COMMAND_TIMEOUT_MS" in mks,
+     "Two-layer timeout safety"),
+    ("requested_effort_milli" in uno and "MessageType::CONTROL_CMD" in uno,
+     "Gateway owns effort mapping and 100 Hz command stream"),
+    ("SET_EFFORT" not in mks and "validateLineCrc" not in mks,
+     "MKS receives compact current commands, not GUI effort/ASCII frames"),
+    ("hardOutputsOff();" in mks and "MOTOR_ENABLED_AT_ZERO" in mks,
+     "MKS boots off and enables at zero"),
+    ("RUN_CURRENT_BENCH" not in app + uno + mks,
+     "Bench sequence removed"),
+    ("RUN_VOLTAGE" not in app + uno + mks,
+     "Voltage test modes removed"),
+    ('"effort": 0.0' in CONFIG.read_text(encoding="utf-8"),
+     "Default effort is zero"),
+    ('py -3.12 pc\\app.py' in (ROOT / "01_RUN_GUI.bat").read_text(encoding="utf-8"),
+     "Windows launcher pins Python 3.12"),
+    ("TorqueControlType::voltage" in mks and
+     "TorqueControlType::foc_current" in mks,
+     "Proven voltage init and explicit current-mode enable"),
+    ("INIT_STARTED" in uno and "INIT_PROGRESS" in uno and
+     "INIT_RESULT" in uno,
+     "FOC initialization is event based"),
+    ("RECEIPT_ACK" in uno and "RELIABLE_RETRY_MS" in mks,
+     "Critical responses use acknowledgement and bounded retry"),
+    ("ARDUINO_UNO_Q" in uno and "ARDUINO_UNOR4_WIFI" in uno and
+     "Serial3" in uno and "Serial1" in uno,
+     "Gateway selects explicit UNO Q / UNO R4 UART mappings"),
+    ("FOC RESULT NOT CONFIRMED — COMMUNICATION FAILURE" in app,
+     "GUI distinguishes communication failure from FOC hardware failure"),
+    ("void linkTask(void*, void*, void*)" in uno and
+     "K_MUTEX_DEFINE(shared_mutex)" in uno and
+     "void serviceUsbOutput()" in uno,
+     "UNO Q isolates MKS control from USB/GUI service"),
+    ("usb_binary_queue" in uno and "kUsbBinaryQueueDepth" in uno and
+     "usb_critical_queue" in uno and "PcBinaryProtocol.h" in uno,
+     "Bounded compact telemetry queue and bounded critical queue"),
+    ("TimedTestController" in uno and "START_TEST" in uno and
+     "TEST_COMPLETE" in uno,
+     "Timed test state machine runs on UNO Q"),
+    ("FIRST_COMMAND_TIMEOUT_MS" in mks and
+     "command_watchdog_armed" in mks and
+     "latched_fault_command_age_ms" in mks,
+     "MKS watchdog has safe enable handoff and fault snapshot"),
+    ("MIN_FOC_PERIOD_US = 500" in mks and '"foc_period_us": 500' in
+     CONFIG.read_text(encoding="utf-8"),
+     "FOC period floor and default are 500 us"),
+    ("if parsed.tag != \"SAMPLE\"" in app and
+     "effort_requested" not in (ROOT / "pc" / "session_logger.py").read_text(encoding="utf-8"),
+     "Events are not spammed by telemetry and requested effort is not repeated"),
+    ("_keepalive_worker" in serial_client and
+     'KEEPALIVE_LINE = "CMD,id=0,name=KEEPALIVE"' in serial_client and
+     "kPcTimeoutMs = 1000" in uno,
+     "PC keepalive is independent of GUI rendering with a 1 s supervisor"),
+    ("currentMksLinkTimeoutMs" in uno and
+     "configured_telemetry_ms * 3u + 100u" in uno,
+     "MKS liveness timeout scales with configured telemetry period"),
+]
+
+ast.parse(app)
+failed = [description for passed, description in checks if not passed]
+for passed, description in checks:
+    print(f"{'PASS' if passed else 'FAIL'}  {description}")
+if failed:
+    raise SystemExit("Static checks failed: " + "; ".join(failed))
+print(f"PASS  Python AST: {APP.name}")
+print("STATIC CHECKS PASSED")

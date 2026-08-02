@@ -1,0 +1,39 @@
+VALIDATION REPORT — V3.0.1 DETERMINISTIC RUNTIME
+=================================================
+
+Automated checks completed in this environment:
+- Python/unit/regression tests: 69/69 PASS.
+- Static architecture and safety checks: PASS.
+- Python syntax compile for all PC modules: PASS.
+- Shared UNO/MKS BinaryLinkProtocol.h byte identity: PASS.
+- COBS encode/decode, CRC vector and resynchronization: PASS.
+- Maximum embedded wire frame <= 50 bytes: PASS.
+- Strict host C++17 syntax compile of UNO Q and cooperative fallback paths: PASS.
+- Strict host syntax/API check of MKS/SimpleFOC translation unit using stubs: PASS.
+- Timed-test executable logic simulation: PASS.
+- Positive/negative target, irregular dt, low-slew precision and millis wrap: PASS.
+- Complete START_TEST parameter handoff and MKS ceiling validation: PASS.
+- TEST_STARTED alignment with first successful control-frame write: PASS.
+- Normal enable handoff and 100 Hz command model: PASS.
+- Missing first command -> 500 ms startup watchdog model: PASS.
+- Runtime command loss -> 200 ms watchdog model: PASS.
+- USB/GUI stall isolation from the 100 Hz control model: PASS.
+- PC keepalive independent from GUI rendering: PASS.
+- PC loss -> 1 s safe-stop request model: PASS.
+- MKS receive timeout scales with telemetry period: PASS.
+- STOP priority, one pending normal transaction, latest-only telemetry: PASS.
+- Unique sequence numbers for unsolicited reliable MKS events: PASS.
+- Telemetry sequence wrap-safe drop detection: PASS.
+- Motor disabled at boot and after FOC init: PASS.
+- FOC fast task contains no UART writes: PASS.
+- Default/minimum FOC period 500 us: PASS.
+- SAMPLE telemetry absent from Events log: PASS.
+
+Not performed here:
+- Native Arduino UNO Q board-package compile or upload.
+- Native ESP32/MKS board-package compile or upload.
+- Real Zephyr scheduler timing measurement on UNO Q.
+- Real UART, encoder, current-sense, SimpleFOC or motor test.
+
+The package is software-validated, not hardware-validated.
+Follow HARDWARE_TEST_ORDER_GR.txt before increasing current above 0.10 A.

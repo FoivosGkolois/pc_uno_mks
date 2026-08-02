@@ -1,0 +1,24 @@
+BASELINE / SOURCE OF TRUTH
+==========================
+
+Implementation baseline:
+- UNOQ_MKS_GUI_RUNTIME_V2_BINARY_LINK_FULL(1).zip
+- This is the last stable binary-link package and is the only code baseline used.
+
+Read-only behavioral reference:
+- V10_MKS_TOOL(9).zip
+- Used only to confirm the intended timed-test sequence:
+  ramp up -> hold at target -> ramp down -> zero.
+
+Not used as code baselines:
+- UNOQ_MKS_GUI_RUNTIME_V2_TIMED_TEST_FIX.zip
+- UNOQ_MKS_GUI_RUNTIME_V2_COMMS_PLOT_FIX.zip
+These contained known regressions and no code was copied from them.
+
+V3 objective:
+- Keep the proven V2 binary protocol and MKS control structure.
+- Isolate the 100 Hz UNO Q -> MKS control stream from USB/GUI traffic.
+- Execute the complete timed-test state machine on the UNO Q.
+- Correct the enable/watchdog handoff without weakening the watchdog.
+- Preserve motor-disabled defaults, explicit STOP, telemetry compatibility,
+  reliable critical responses and bounded queues.

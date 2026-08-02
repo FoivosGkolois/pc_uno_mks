@@ -1,0 +1,94 @@
+SIMULATION / LOGIC REVIEW — V3.0.1
+==================================
+
+Βάση
+- Κώδικας βάσης: UNOQ_MKS_GUI_RUNTIME_V2_BINARY_LINK_FULL(1).zip.
+- Το V10 χρησιμοποιήθηκε μόνο ως read-only αναφορά για ramp/hold/ramp-down.
+- Δεν αντιγράφηκε κώδικας από τα δύο ενδιάμεσα ZIP με regressions.
+
+1. Binary protocol block — PASS
+- COBS encode/decode και CRC16 vector.
+- Corrupt-frame rejection και resynchronization.
+- Ίδιο BinaryLinkProtocol.h σε UNO Q και MKS.
+- Μέγιστο internal wire frame <= 50 bytes.
+
+2. PC serial block — PASS
+- Reader και keepalive είναι ανεξάρτητα threads.
+- Reconnect δεν μπορεί να επαναχρησιμοποιήσει παλιό serial thread.
+- Keepalive στέλνεται μόνο όσο ο motor session είναι enabled.
+- Το PC δεν παράγει 100 Hz Iq commands.
+
+3. UNO Q USB block — PASS
+- Μοναδικός ιδιοκτήτης του USB Serial.
+- ACK/NACK/fault/events χρησιμοποιούν bounded FIFO.
+- Telemetry είναι latest-only: παλιό sample αντικαθίσταται, δεν δημιουργείται backlog.
+- SAMPLE δεν εμφανίζεται στο Events log.
+
+4. UNO Q MKS link/control block — PASS
+- Μοναδικός ιδιοκτήτης του Serial3.
+- CONTROL_CMD ανά 10 ms, ανεξάρτητα από USB/GUI.
+- STOP mailbox εξυπηρετείται πριν από normal commands.
+- Μία normal MKS transaction κάθε φορά.
+- Μετριούνται late control frames και maximum control gap.
+
+5. Test parameter handoff — PASS
+- ENABLE ορίζει το hard Iq ceiling στην MKS.
+- START_TEST στέλνει effort, hold duration, test Iq limit και slew στην UNO Q.
+- Test limit μεγαλύτερο από το enabled ceiling απορρίπτεται.
+- TEST_STARTED παράγεται μόνο όταν γραφτεί επιτυχώς το πρώτο control frame του test.
+
+6. Timed-test block — PASS
+- RAMP_UP/HOLD/RAMP_DOWN/ZERO εκτελούνται στην UNO Q.
+- Low slew διατηρεί sub-mA ακρίβεια.
+- Positive και negative targets φτάνουν ακριβώς στον στόχο.
+- Irregular scheduler intervals διατηρούν το σωστό φυσικό slew.
+- HOLD αρχίζει μόνο αφού σταλεί ο target frame.
+- Η δηλωμένη διάρκεια μετρά μόνο μέσα στο HOLD.
+- Abort σε ramp ή hold οδηγεί σε ελεγχόμενο ramp-to-zero.
+- Δεύτερο START ενώ υπάρχει ενεργό test απορρίπτεται.
+- Η λογική χρόνου παραμένει σωστή στο millis() wrap-around.
+
+7. MKS enable/watchdog block — PASS
+- Enable γίνεται με target zero.
+- Startup watchdog: 500 ms μέχρι το πρώτο valid CONTROL_CMD.
+- Rolling watchdog: 200 ms μετά το πρώτο command.
+- Missing first command -> modeled fault στα 501 ms.
+- Runtime command loss -> modeled fault στα 201 ms.
+- Το πραγματικό command age αποθηκεύεται πριν από disable.
+
+8. FOC timing block — PASS
+- Default/minimum FOC period: 500 us.
+- Startup missed ticks ξεχωρίζουν από runtime missed ticks.
+- Fast FOC task δεν γράφει UART.
+- MKS communication task είναι ο μοναδικός UART TX owner μετά το init.
+
+9. Critical-event reliability — PASS
+- Critical MKS events ζητούν receipt ACK και έχουν bounded retry.
+- Κάθε unsolicited event παίρνει μοναδικό sequence number.
+- Telemetry δεν στέλνεται μπροστά από pending critical response.
+
+10. Normal full workflow — PASS στο executable/software model
+SAFE_IDLE -> CONFIG -> INIT -> READY/DISABLED -> ENABLE_PENDING ->
+ENABLED/ZERO -> START_TEST -> RAMP_UP -> HOLD -> RAMP_DOWN -> ZERO -> DISABLE.
+
+11. Failure paths — PASS στο model/source invariants
+- GUI drawing delay: δεν επηρεάζει link task ή PC keepalive.
+- Ολόκληρο PC process χάνεται: UNO Q ζητά STOP μετά από 1 s.
+- UNO Q->MKS commands χάνονται: MKS κάνει safe disable μετά από 200 ms.
+- Πρώτο command μετά το enable δεν φτάνει: safe disable μετά από 500 ms.
+- MKS telemetry χάνεται: UNO Q ζητά STOP με timeout προσαρμοσμένο στο telemetry period.
+- Corrupt packet: απορρίπτεται χωρίς target change.
+- STOP ενώ υπάρχει pending transaction: ακυρώνει την pending και προηγείται.
+- Fault κατά το test: test reset, target zero, motor disabled.
+- Telemetry sequence wrap 65535->0 δεν δημιουργεί ψεύτικο τεράστιο drop count.
+
+Αποτελέσματα
+- 69/69 automated tests PASS.
+- Static architecture/safety checks PASS.
+- Strict host C++17 syntax checks PASS.
+- Python compile checks PASS.
+
+Όριο
+- Η προσομοίωση ελέγχει λογική, states, timing arithmetic και failure paths.
+- Δεν αποδεικνύει πραγματικό Arduino board-package compile, Zephyr latency, UART electrical behavior, SimpleFOC timing ή motor/current-sense behavior.
+- Αυτά πρέπει να επιβεβαιωθούν με το HARDWARE_TEST_ORDER_GR.txt.

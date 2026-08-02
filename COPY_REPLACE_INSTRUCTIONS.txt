@@ -1,0 +1,39 @@
+ΠΛΗΡΕΣ ZIP — ΑΚΡΙΒΕΙΣ ΟΔΗΓΙΕΣ
+===============================
+
+Βάση
+- Χρησιμοποίησε μόνο το παρόν V3 ZIP.
+- Μην κάνεις merge με TIMED_TEST_FIX ή COMMS_PLOT_FIX.
+
+MKS ESP32
+1. Άνοιξε το υπάρχον MKS sketch folder.
+2. Αντικατάστησε:
+   - MKS_UART_SLAVE_STEP1.ino
+   - BinaryLinkProtocol.h
+3. Διέγραψε `UartLinkProtocol.h` μόνο αν υπάρχει από παλιότερη ASCII έκδοση.
+4. Verify και Upload.
+
+UNO Q
+1. Άνοιξε το υπάρχον UNO Q sketch folder.
+2. Αντικατάστησε:
+   - UNOQ_UART_MASTER_STEP1.ino
+   - BinaryLinkProtocol.h
+   - PcAsciiProtocol.h
+3. Πρόσθεσε στον ίδιο sketch folder:
+   - GatewayRuntimeLogic.h
+4. Διέγραψε `UartLinkProtocol.h` μόνο αν υπάρχει.
+5. Verify και Upload με επιλεγμένο Arduino UNO Q.
+
+PC
+1. Χρησιμοποίησε ολόκληρους τους νέους φακέλους:
+   - `pc`
+   - `config`
+2. Μην αντιγράψεις μεμονωμένα παλιά Python αρχεία μέσα στον νέο φάκελο.
+3. Τρέξε:
+   - `00_INSTALL.bat`
+   - `02_RUN_TESTS.bat`
+   - `01_RUN_GUI.bat`
+
+Μετά την αντικατάσταση
+- Ακολούθησε ακριβώς το `HARDWARE_TEST_ORDER_GR.txt`.
+- Πρώτη ενεργή δοκιμή μόνο με Iq limit 0.10 A.

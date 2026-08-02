@@ -84,6 +84,7 @@ constexpr size_t kUsbTelemetryLineCapacity = 128;
 constexpr size_t kUsbTxBatchCapacity = 4096;
 constexpr size_t kUsbTelemetryBatchMaxRecords = 96;
 constexpr size_t kTestCaptureMaxSamples = 6000;  // 60 s at 100 Hz
+constexpr uint32_t kTestCaptureZeroWaitMs = 250;
 constexpr size_t kPcCommandQueueDepth = 8;
 constexpr size_t kLinkRxByteBudget = 256;
 constexpr size_t kUsbRxByteBudget = 128;
@@ -207,6 +208,8 @@ size_t test_dump_index = 0;
 bool test_capture_active = false;
 bool test_dump_active = false;
 bool test_capture_overflow = false;
+bool test_capture_finish_pending = false;
+uint32_t test_capture_finish_deadline_ms = 0;
 
 UsbCommand pc_command_queue[kPcCommandQueueDepth];
 size_t pc_command_head = 0;
@@ -496,12 +499,16 @@ void resetTestCapture() {
   test_capture_active = true;
   test_dump_active = false;
   test_capture_overflow = false;
+  test_capture_finish_pending = false;
+  test_capture_finish_deadline_ms = 0;
   unlockShared();
 }
 
 void finishTestCapture() {
   lockShared();
   test_capture_active = false;
+  test_capture_finish_pending = false;
+  test_capture_finish_deadline_ms = 0;
   test_dump_index = 0;
   test_dump_active = test_capture_count > 0;
   const size_t count = test_capture_count;
@@ -514,6 +521,31 @@ void finishTestCapture() {
   sendUsbEvent(overflow ? "WARN" : "INFO", "TEST_DATA_BEGIN", detail);
   if (count == 0) {
     sendUsbEvent("WARN", "TEST_DATA_END", "COUNT_0");
+  }
+}
+
+
+void requestTestCaptureFinish() {
+  lockShared();
+  if (test_capture_active) {
+    test_capture_finish_pending = true;
+    test_capture_finish_deadline_ms = millis() + kTestCaptureZeroWaitMs;
+  }
+  unlockShared();
+}
+
+void serviceTestCaptureFinishTimeout() {
+  bool timed_out = false;
+  lockShared();
+  if (test_capture_active && test_capture_finish_pending &&
+      static_cast<int32_t>(millis() - test_capture_finish_deadline_ms) >= 0) {
+    timed_out = true;
+  }
+  unlockShared();
+  if (timed_out) {
+    sendUsbEvent("WARN", "TEST_CAPTURE_ZERO_TIMEOUT",
+                 "TRACE_ENDED_WITHOUT_CONFIRMED_ZERO_SAMPLE");
+    finishTestCapture();
   }
 }
 
@@ -935,6 +967,15 @@ void clearGatewaySession() {
   pc_command_count = 0;
   stop_mailbox = StopMailbox{};
   shared_pc_keepalive_ms = millis();
+  // RESET_SESSION is a hard boundary: never dump a trace captured by the
+  // previous PC session into the new one.
+  test_capture_count = 0;
+  test_dump_index = 0;
+  test_capture_active = false;
+  test_dump_active = false;
+  test_capture_overflow = false;
+  test_capture_finish_pending = false;
+  test_capture_finish_deadline_ms = 0;
   unlockShared();
 
   int available_now = GATEWAY_LINK_SERIAL.available();
@@ -1531,7 +1572,14 @@ void handleTelemetry(const Packet& packet) {
   captured.id_ma = id_ma;
   captured.fault = fault_raw;
   captured.last_control_sequence = last_control_sequence_received;
-  if (appendTestCapture(captured)) return;
+  if (appendTestCapture(captured)) {
+    bool finish_after_zero = false;
+    lockShared();
+    finish_after_zero = test_capture_finish_pending && target_ma == 0;
+    unlockShared();
+    if (finish_after_zero) finishTestCapture();
+    return;
+  }
 
   // Outside a test, keep the existing lightweight live telemetry path.
   const uint16_t frame_sequence = nextPcAsciiSequence();
@@ -1773,11 +1821,11 @@ void emitTestEvent(gateway_runtime::TestEvent event) {
       break;
     case gateway_runtime::TestEvent::COMPLETE:
       sendUsbEvent("INFO", "TEST_COMPLETE", "TARGET_ZERO");
-      finishTestCapture();
+      requestTestCaptureFinish();
       break;
     case gateway_runtime::TestEvent::ABORTED:
       sendUsbEvent("WARN", "TEST_ABORTED", "TARGET_ZERO");
-      finishTestCapture();
+      requestTestCaptureFinish();
       break;
     case gateway_runtime::TestEvent::NONE:
       break;
@@ -1863,6 +1911,7 @@ void linkServiceStep() {
   servicePendingTransaction();
   servicePriorityStop();
   servicePcCommandQueue();
+  serviceTestCaptureFinishTimeout();
   pollLink();
 }
 

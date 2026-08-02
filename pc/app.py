@@ -88,6 +88,8 @@ class RuntimeApp(tk.Tk):
         self.last_pc_ascii_seq: int | None = None
         self.dropped_samples = 0
         self.pc_ascii_drops = 0
+        self.session_sync_complete = False
+        self.pre_sync_discarded = 0
         self.latest_live_text = "No telemetry yet"
         self.last_live_update = 0.0
         self.vars: dict[str, tk.Variable] = {}
@@ -416,6 +418,8 @@ class RuntimeApp(tk.Tk):
             self.fault = "NONE"
             self.last_pc_ascii_seq = None
             self.pc_ascii_drops = 0
+            self.session_sync_complete = False
+            self.pre_sync_discarded = 0
             self._reset_live_data()
             self.client.connect(self.port_combo.get())
             folder = self.logger.start(self.cfg.to_dict())
@@ -430,6 +434,16 @@ class RuntimeApp(tk.Tk):
         if not ok:
             self.status_var.set(f"SAFE SYNC FAILED: {values.get('reason')}")
             return
+        # RESET_SESSION is the boundary of the new run. Ignore any boot or
+        # previous-session telemetry that arrived before this ACK, and start
+        # all displayed sequence counters from the synchronized session only.
+        self.session_sync_complete = True
+        self.last_pc_ascii_seq = None
+        self.pc_ascii_drops = 0
+        self._reset_live_data()
+        self._log_local(
+            f"SESSION_SYNC_COMPLETE,discarded_pre_sync={self.pre_sync_discarded}"
+        )
         self.status_var.set("SAFE STATE CONFIRMED — checking MKS link")
         self._send("HELLO", on_ack=self._after_hello)
 
@@ -745,6 +759,17 @@ class RuntimeApp(tk.Tk):
 
     def _handle_line(self, line: str):
         parsed = parse_line(line)
+
+        # Before RESET_SESSION is acknowledged, bytes can still belong to a
+        # previous USB session or to the UNO Q boot banner. They must not enter
+        # the new run's telemetry logs or sequence counters. ACK/NACK and the
+        # readable handshake/status records are still accepted so synchronization
+        # can complete normally.
+        if not self.session_sync_complete:
+            if parsed is None or parsed.tag in {"SAMPLE", "T", "L", "EVENT"}:
+                self.pre_sync_discarded += 1
+                return
+
         command_id = parsed.values.get("id", "") if parsed else ""
         frame_seq = parsed.values.get("pc_frame_seq", "") if parsed else ""
         transport = "ASCII_COMPACT" if parsed and parsed.tag in {"T", "L"} else "ASCII"

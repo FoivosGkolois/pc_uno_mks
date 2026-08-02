@@ -77,12 +77,13 @@ constexpr uint32_t kPriorityStopRetryMs = 100;
 constexpr uint8_t kPriorityStopMaxAttempts = 5;
 constexpr int32_t kMaxIqMa = 4000;
 constexpr uint32_t kMinTestDurationMs = 200;
-constexpr uint32_t kMaxTestDurationMs = 120000;
+constexpr uint32_t kMaxTestDurationMs = 60000;
 constexpr size_t kUsbCriticalQueueDepth = 32;
 constexpr size_t kUsbTelemetryQueueDepth = 256;
 constexpr size_t kUsbTelemetryLineCapacity = 128;
 constexpr size_t kUsbTxBatchCapacity = 4096;
 constexpr size_t kUsbTelemetryBatchMaxRecords = 96;
+constexpr size_t kTestCaptureMaxSamples = 6000;  // 60 s at 100 Hz
 constexpr size_t kPcCommandQueueDepth = 8;
 constexpr size_t kLinkRxByteBudget = 256;
 constexpr size_t kUsbRxByteBudget = 128;
@@ -148,6 +149,20 @@ struct UsbTxState {
   uint16_t telemetry_records = 0;
 };
 
+struct __attribute__((packed)) TestCaptureSample {
+  uint16_t mks_sequence = 0;
+  uint32_t timestamp_ms = 0;
+  int16_t target_ma = 0;
+  int16_t iq_ma = 0;
+  int16_t id_ma = 0;
+  uint8_t fault = 0;
+  uint16_t last_control_sequence = 0;
+};
+
+static_assert(sizeof(TestCaptureSample) == 15, "Unexpected test capture sample size");
+static_assert(kTestCaptureMaxSamples * sizeof(TestCaptureSample) <= 90000,
+              "Test capture buffer exceeds the intended 90 kB RAM budget");
+
 struct MksLinkDiagnostics {
   bool valid = false;
   uint32_t timestamp_ms = 0;
@@ -185,6 +200,13 @@ UsbTelemetryLine usb_telemetry_queue[kUsbTelemetryQueueDepth];
 size_t usb_telemetry_head = 0;
 size_t usb_telemetry_tail = 0;
 size_t usb_telemetry_count = 0;
+
+TestCaptureSample test_capture_buffer[kTestCaptureMaxSamples];
+size_t test_capture_count = 0;
+size_t test_dump_index = 0;
+bool test_capture_active = false;
+bool test_dump_active = false;
+bool test_capture_overflow = false;
 
 UsbCommand pc_command_queue[kPcCommandQueueDepth];
 size_t pc_command_head = 0;
@@ -465,6 +487,106 @@ bool takeUsbTelemetry(UsbTelemetryLine& output) {
   return true;
 }
 
+void sendUsbEvent(const char* level, const char* name, const char* detail);
+
+void resetTestCapture() {
+  lockShared();
+  test_capture_count = 0;
+  test_dump_index = 0;
+  test_capture_active = true;
+  test_dump_active = false;
+  test_capture_overflow = false;
+  unlockShared();
+}
+
+void finishTestCapture() {
+  lockShared();
+  test_capture_active = false;
+  test_dump_index = 0;
+  test_dump_active = test_capture_count > 0;
+  const size_t count = test_capture_count;
+  const bool overflow = test_capture_overflow;
+  unlockShared();
+
+  char detail[96]{};
+  snprintf(detail, sizeof(detail), "COUNT_%lu_OVERFLOW_%d",
+           static_cast<unsigned long>(count), overflow ? 1 : 0);
+  sendUsbEvent(overflow ? "WARN" : "INFO", "TEST_DATA_BEGIN", detail);
+  if (count == 0) {
+    sendUsbEvent("WARN", "TEST_DATA_END", "COUNT_0");
+  }
+}
+
+bool appendTestCapture(const TestCaptureSample& sample) {
+  lockShared();
+  if (!test_capture_active) {
+    unlockShared();
+    return false;
+  }
+  if (test_capture_count >= kTestCaptureMaxSamples) {
+    test_capture_overflow = true;
+    unlockShared();
+    return true;
+  }
+  test_capture_buffer[test_capture_count++] = sample;
+  unlockShared();
+  return true;
+}
+
+bool appendTestDumpBatch() {
+  size_t batch_length = 0;
+  uint16_t record_count = 0;
+  bool finished = false;
+  bool overflow = false;
+  size_t total_count = 0;
+
+  // Capture is frozen before dumping and a new test is rejected while a dump
+  // is pending, so the USB task is the sole reader of these fields here.
+  if (!test_dump_active) return false;
+  total_count = test_capture_count;
+  overflow = test_capture_overflow;
+  while (test_dump_index < test_capture_count &&
+         record_count < kUsbTelemetryBatchMaxRecords) {
+    const TestCaptureSample sample = test_capture_buffer[test_dump_index];
+    char line[kUsbTelemetryLineCapacity]{};
+    const uint16_t frame_sequence = nextPcAsciiSequence();
+    const int length = snprintf(
+        line, sizeof(line), "T,%u,%u,%lu,%d,%d,%d,%u,%u",
+        frame_sequence, sample.mks_sequence,
+        static_cast<unsigned long>(sample.timestamp_ms),
+        sample.target_ma, sample.iq_ma, sample.id_ma, sample.fault,
+        sample.last_control_sequence);
+    if (length <= 0 || static_cast<size_t>(length) >= sizeof(line) ||
+        batch_length + static_cast<size_t>(length) + 1u >
+            sizeof(usb_tx_state.bytes)) {
+      break;
+    }
+    memcpy(usb_tx_state.bytes + batch_length, line, static_cast<size_t>(length));
+    batch_length += static_cast<size_t>(length);
+    usb_tx_state.bytes[batch_length++] = '\n';
+    ++test_dump_index;
+    ++record_count;
+  }
+  if (test_dump_index >= test_capture_count) {
+    lockShared();
+    test_dump_active = false;
+    unlockShared();
+    finished = true;
+  }
+
+  if (record_count == 0) return false;
+  usb_tx_state.length = static_cast<uint16_t>(batch_length);
+  usb_tx_state.offset = 0;
+  usb_tx_state.telemetry_records = record_count;
+  if (finished) {
+    char detail[96]{};
+    snprintf(detail, sizeof(detail), "COUNT_%lu_OVERFLOW_%d",
+             static_cast<unsigned long>(total_count), overflow ? 1 : 0);
+    sendUsbEvent(overflow ? "WARN" : "INFO", "TEST_DATA_END", detail);
+  }
+  return true;
+}
+
 bool loadNextUsbRecord() {
   if (usb_tx_state.length != 0) return true;
 
@@ -479,6 +601,11 @@ bool loadNextUsbRecord() {
     usb_tx_state.telemetry_records = 0;
     return true;
   }
+
+  // During and immediately after a test, the full-resolution trace is dumped
+  // from UNO Q RAM. The dump is asynchronous and lower priority than critical
+  // ACK/events, so it cannot block the independent MKS/control task.
+  if (appendTestDumpBatch()) return true;
 
   // Batch many compact telemetry lines into one bounded USB write. This removes
   // the large per-write overhead observed on UNO Q while keeping the operation
@@ -742,6 +869,10 @@ void completePending() {
 }
 
 void resetTestAndTarget() {
+  lockShared();
+  const bool capture_was_active = test_capture_active;
+  unlockShared();
+  if (capture_was_active) finishTestCapture();
   timed_test.reset();
   test_start_event_pending = false;
   applied_iq_internal_ua = 0;
@@ -1052,6 +1183,14 @@ void handleControlCommand(const UsbCommand& cmd) {
     }
     iq_limit_ma = cmd.iq_limit_ma;
     slew_ma_s = cmd.slew_ma_s;
+    lockShared();
+    const bool previous_dump_active = test_dump_active;
+    unlockShared();
+    if (previous_dump_active) {
+      sendUsbNack(cmd.id, cmd.name, "PREVIOUS_TEST_DATA_PENDING");
+      return;
+    }
+    resetTestCapture();
     timed_test.start(cmd.effort_milli, cmd.duration_ms, millis());
     test_start_event_pending = true;
     updateSharedPcKeepalive();
@@ -1384,6 +1523,17 @@ void handleTelemetry(const Packet& packet) {
   mks_fault = static_cast<FaultCode>(fault_raw);
   if (mks_fault != FaultCode::NONE) enterFault(mks_fault);
 
+  TestCaptureSample captured;
+  captured.mks_sequence = packet.sequence;
+  captured.timestamp_ms = t_ms;
+  captured.target_ma = target_ma;
+  captured.iq_ma = iq_ma;
+  captured.id_ma = id_ma;
+  captured.fault = fault_raw;
+  captured.last_control_sequence = last_control_sequence_received;
+  if (appendTestCapture(captured)) return;
+
+  // Outside a test, keep the existing lightweight live telemetry path.
   const uint16_t frame_sequence = nextPcAsciiSequence();
   char line[kUsbTelemetryLineCapacity]{};
   const int length = snprintf(
@@ -1623,9 +1773,11 @@ void emitTestEvent(gateway_runtime::TestEvent event) {
       break;
     case gateway_runtime::TestEvent::COMPLETE:
       sendUsbEvent("INFO", "TEST_COMPLETE", "TARGET_ZERO");
+      finishTestCapture();
       break;
     case gateway_runtime::TestEvent::ABORTED:
       sendUsbEvent("WARN", "TEST_ABORTED", "TARGET_ZERO");
+      finishTestCapture();
       break;
     case gateway_runtime::TestEvent::NONE:
       break;

@@ -81,6 +81,7 @@ class RuntimeApp(tk.Tk):
         self.last_plot = 0.0
         self.plot_active = False
         self.plot_finish_pending = False
+        self.test_data_dump_active = False
         self.plot_finish_deadline = 0.0
         self.plot_t0_mks_ms: int | None = None
         self.last_sample_seq: int | None = None
@@ -393,6 +394,7 @@ class RuntimeApp(tk.Tk):
         self.last_sample_seq = None
         self.dropped_samples = 0
         self.plot_finish_pending = False
+        self.test_data_dump_active = False
         self.plot_finish_deadline = 0.0
 
     def refresh_ports(self):
@@ -834,12 +836,22 @@ class RuntimeApp(tk.Tk):
                 self.status_var.set("TEST RUNNING — RAMP DOWN")
             elif name in {"TEST_COMPLETE", "TEST_ABORTED"}:
                 self.plot_finish_pending = True
-                self.plot_finish_deadline = time.monotonic() + 15.0
+                self.plot_finish_deadline = time.monotonic() + 60.0
                 self.status_var.set(
-                    "TEST COMPLETE — WAITING FOR FINAL ZERO SAMPLE"
+                    "TEST COMPLETE — RECEIVING FULL TRACE"
                     if name == "TEST_COMPLETE"
-                    else "TEST ABORTED — WAITING FOR FINAL ZERO SAMPLE"
+                    else "TEST ABORTED — RECEIVING PARTIAL TRACE"
                 )
+            elif name == "TEST_DATA_BEGIN":
+                self.test_data_dump_active = True
+                self.plot_active = True
+                self.plot_finish_pending = True
+                self.plot_finish_deadline = time.monotonic() + 60.0
+                self.status_var.set(f"RECEIVING TEST DATA — {detail}")
+            elif name == "TEST_DATA_END":
+                self.test_data_dump_active = False
+                self._finalize_plot()
+                self.status_var.set(f"TEST DATA COMPLETE — {detail}")
             elif name == "MOTOR_DISABLED_EXTERNALLY":
                 self.plot_active = False
                 self._set_enabled_state(False)
@@ -966,7 +978,8 @@ class RuntimeApp(tk.Tk):
             f"Last control sequence seen by MKS: {int(sample.get('mks_last_control_seq', 0))}\n"
         )
 
-        if self.plot_finish_pending and int(sample.get("target_iq_ma", 0)) == 0:
+        if (self.plot_finish_pending and not self.test_data_dump_active and
+                int(sample.get("target_iq_ma", 0)) == 0):
             self._finalize_plot()
 
     def _finalize_plot(self):

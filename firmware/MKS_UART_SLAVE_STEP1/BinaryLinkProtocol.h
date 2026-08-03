@@ -35,7 +35,7 @@ constexpr uint8_t kReceiptAckPayloadSize = 2;
 constexpr uint8_t kInitProgressPayloadSize = 5;
 constexpr uint8_t kInitResultPayloadSize = 12;
 constexpr uint8_t kStatusPayloadSize = 28;
-constexpr uint8_t kTelemetryPayloadSize = 13;
+constexpr uint8_t kTelemetryPayloadSize = 17;
 constexpr uint8_t kEventPayloadSize = 4;
 constexpr uint8_t kLinkDiagnosticsPayloadSize = 16;
 

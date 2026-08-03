@@ -1,24 +1,10 @@
-PATCH 13 COPY/REPLACE INSTRUCTIONS
+PATCH 14 COPY / REPLACE INSTRUCTIONS
 
-Extract this ZIP into the root of your current pc_uno_mks folder.
-Replace only the files included in the patch. Do not delete any other file.
+Extract this ZIP into the root of the current pc_uno_mks folder and replace the included files.
+Do not delete unrelated files.
 
-Changed files:
-- pc/config_model.py
-- pc/static_check.py
-- pc/tests/test_config.py
-- pc/tests/test_runtime_safety_contract.py
-- firmware/UNOQ_UART_MASTER_STEP1/BinaryLinkProtocol.h
-- firmware/UNOQ_UART_MASTER_STEP1/UNOQ_UART_MASTER_STEP1.ino
-- firmware/MKS_UART_SLAVE_STEP1/BinaryLinkProtocol.h
-- firmware/MKS_UART_SLAVE_STEP1/MKS_UART_SLAVE_STEP1.ino
-- docs/PATCH_13_SUMMARY.txt
-- docs/COPY_REPLACE_INSTRUCTIONS.txt
+Because the MKS<->UNO telemetry frame changed, upload both firmwares in this order:
+1. firmware/MKS_UART_SLAVE_STEP1/MKS_UART_SLAVE_STEP1.ino
+2. firmware/UNOQ_UART_MASTER_STEP1/UNOQ_UART_MASTER_STEP1.ino
 
-After replacement:
-1. Run 02_RUN_TESTS.bat.
-2. Upload MKS firmware first (internal protocol payload changed).
-3. Upload UNO Q firmware second.
-4. Start the GUI and initialize FOC with the desired period.
-
-Important: UNO Q and MKS must both be updated because the internal CONFIG/PI frame format changed from u16 to u32 for FOC period and LPF Tf.
+Then launch with 01_RUN_GUI.bat and run one short test.

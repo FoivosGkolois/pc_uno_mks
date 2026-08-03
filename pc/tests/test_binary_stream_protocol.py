@@ -16,7 +16,7 @@ from pc.binary_stream_protocol import (
 
 class BinaryStreamProtocolTests(unittest.TestCase):
     def test_fragmented_mixed_stream_round_trip(self):
-        telemetry_payload = struct.pack("<HIhhhBH", 42, 123456, 1000, 973, -12, 0, 500)
+        telemetry_payload = struct.pack("<HIhhhiBH", 42, 123456, 1000, 973, -12, 2450, 0, 500)
         frame = encode_test_frame(TELEMETRY_TYPE, 7, telemetry_payload)
         stream = b"ACK,id=8,name=START_TEST,detail=TEST_ACCEPTED\n" + frame + b"EVENT,level=INFO,name=TEST_COMPLETE,detail=TARGET_ZERO\n"
         parser = MixedStreamParser()
@@ -33,11 +33,12 @@ class BinaryStreamProtocolTests(unittest.TestCase):
         self.assertEqual(binary.values["target_iq_ma"], 1000)
         self.assertEqual(binary.values["iq_ma"], 973)
         self.assertEqual(binary.values["id_ma"], -12)
+        self.assertEqual(binary.values["velocity_mrad_s"], 2450)
         self.assertEqual(binary.values["mks_last_control_seq"], 500)
 
     def test_telemetry_batch_round_trip(self):
-        sample_a = struct.pack("<HIhhhBH", 41, 1000, 1500, 1490, 10, 0, 300)
-        sample_b = struct.pack("<HIhhhBH", 42, 1010, 1500, 1492, 9, 0, 301)
+        sample_a = struct.pack("<HIhhhiBH", 41, 1000, 1500, 1490, 10, 1200, 0, 300)
+        sample_b = struct.pack("<HIhhhiBH", 42, 1010, 1500, 1492, 9, 1210, 0, 301)
         payload = bytes([2]) + sample_a + sample_b
         records = MixedStreamParser().feed(
             encode_test_frame(TELEMETRY_BATCH_TYPE, 9, payload)
@@ -48,15 +49,16 @@ class BinaryStreamProtocolTests(unittest.TestCase):
         self.assertEqual(frame.values["sample_count"], 2)
         self.assertEqual(frame.values["samples"][0]["seq"], 41)
         self.assertEqual(frame.values["samples"][1]["iq_ma"], 1492)
+        self.assertEqual(frame.values["samples"][1]["velocity_mrad_s"], 1210)
 
     def test_multiple_binary_frames_in_one_chunk(self):
-        payload = struct.pack("<HIhhhBH", 1, 10, 0, 0, 0, 0, 5)
+        payload = struct.pack("<HIhhhiBH", 1, 10, 0, 0, 0, 0, 0, 5)
         data = encode_test_frame(TELEMETRY_TYPE, 1, payload) + encode_test_frame(TELEMETRY_TYPE, 2, payload)
         records = MixedStreamParser().feed(data)
         self.assertEqual([record[1].frame_sequence for record in records], [1, 2])
 
     def test_crc_error_is_reported_without_losing_following_ascii(self):
-        payload = struct.pack("<HIhhhBH", 1, 10, 0, 0, 0, 0, 5)
+        payload = struct.pack("<HIhhhiBH", 1, 10, 0, 0, 0, 0, 0, 5)
         frame = bytearray(encode_test_frame(TELEMETRY_TYPE, 1, payload))
         frame[-3] ^= 0x01
         records = MixedStreamParser().feed(bytes(frame) + b"ACK,id=1,name=HELLO,detail=OK\n")

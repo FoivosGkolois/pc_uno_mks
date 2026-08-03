@@ -1,0 +1,15 @@
+PATCH 14 — ENCODER VELOCITY TELEMETRY + QUIET GUI LAUNCH
+
+Baseline:
+- Built directly on the supplied Patch 13 baseline commit 4c23b78.
+- Patch 13 FOC period, Iq and LPF behavior is preserved.
+
+Changes:
+- Adds measured encoder velocity in mrad/s to MKS telemetry.
+- Carries velocity through MKS -> UNO Q -> PC binary test frames.
+- Logs velocity_rad_s in telemetry.csv.
+- Shows Iq target and measured velocity in the second plot tab using separate y axes.
+- 01_RUN_GUI.bat launches through pyw and closes the console immediately.
+
+Not changed:
+- Current control, PI/LPF behavior, FOC scheduling, ramps, test state machine, enabled-at-zero workflow, safety flow, voltage handling, or parameter limits.

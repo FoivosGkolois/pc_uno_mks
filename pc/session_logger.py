@@ -16,6 +16,7 @@ TELEMETRY_FIELDS = [
     "target_iq_a",
     "iq_a",
     "id_a",
+    "velocity_rad_s",
     "dropped_samples_total",
 ]
 

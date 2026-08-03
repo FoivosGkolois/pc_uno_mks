@@ -775,6 +775,7 @@ void sendTelemetry() {
   e.putI16(static_cast<int16_t>(constrain(s.target_user_ma, -32768, 32767)));
   e.putI16(static_cast<int16_t>(constrain(s.iq_user_ma, -32768, 32767)));
   e.putI16(static_cast<int16_t>(constrain(s.id_ma, -32768, 32767)));
+  e.putI32(s.velocity_user_mrad_s);
   e.putU8(static_cast<uint8_t>(s.fault));
   e.putU16(last_control_sequence_received);
   ++telemetry_sequence;

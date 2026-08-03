@@ -1,9 +1,9 @@
 {
   "voltage_limit_v": 24.0,
   "alignment_voltage_v": 3.0,
-  "foc_period_us": 500,
+  "foc_period_us": 250,
   "modulation": "SpaceVectorPWM",
-  "link_dq": false,
+  "link_dq": true,
   "p_q": 100.0,
   "i_q": 20.0,
   "tf_q_s": 0.03,

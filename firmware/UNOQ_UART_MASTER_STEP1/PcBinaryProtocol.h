@@ -18,13 +18,13 @@ constexpr uint8_t kMarker = 0xA5;
 constexpr uint8_t kDelimiter = 0x00;
 constexpr size_t kHeaderSize = 5;  // version, type, frame_seq:u16, payload_len
 constexpr size_t kCrcSize = 2;
-constexpr size_t kMaxPayloadSize = 64;
+constexpr size_t kMaxPayloadSize = 96;
 constexpr size_t kMaxRawFrameSize = kHeaderSize + kMaxPayloadSize + kCrcSize;
 constexpr size_t kMaxEncodedFrameSize =
     kMaxRawFrameSize + (kMaxRawFrameSize / 254u) + 1u;
 constexpr size_t kMaxWireFrameSize = 2u + kMaxEncodedFrameSize + 1u;
 
-constexpr uint8_t kTelemetryPayloadSize = 15;
+constexpr uint8_t kTelemetryPayloadSize = 19;
 constexpr uint8_t kTelemetryBatchMaxSamples = 4;
 constexpr uint8_t kTelemetryBatchPayloadSize =
     1u + kTelemetryBatchMaxSamples * kTelemetryPayloadSize;

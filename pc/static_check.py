@@ -41,7 +41,8 @@ checks: list[tuple[bool, str]] = [
      "Voltage test modes removed"),
     ('"effort": 0.0' in CONFIG.read_text(encoding="utf-8"),
      "Default effort is zero"),
-    ('py -3.12 pc\\app.py' in (ROOT / "01_RUN_GUI.bat").read_text(encoding="utf-8"),
+    (('py -3.12 pc\\app.py' in (ROOT / "01_RUN_GUI.bat").read_text(encoding="utf-8") or
+      'pyw -3.12 pc\\app.py' in (ROOT / "01_RUN_GUI.bat").read_text(encoding="utf-8")),
      "Windows launcher pins Python 3.12"),
     ("TorqueControlType::voltage" in mks and
      "TorqueControlType::foc_current" in mks,

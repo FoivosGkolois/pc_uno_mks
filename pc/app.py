@@ -101,6 +101,7 @@ class RuntimeApp(tk.Tk):
         self.iq_target = deque(maxlen=30000)
         self.iq = deque(maxlen=30000)
         self.id_current = deque(maxlen=30000)
+        self.velocity = deque(maxlen=30000)
 
         self._build_style()
         self._build_ui()
@@ -303,6 +304,7 @@ class RuntimeApp(tk.Tk):
 
         self.command_fig = Figure(figsize=(8, 5), dpi=100)
         self.command_ax = self.command_fig.add_subplot(111)
+        self.command_velocity_ax = self.command_ax.twinx()
         self.command_canvas = FigureCanvasTkAgg(self.command_fig, master=command_tab)
         self.command_canvas.get_tk_widget().pack(fill="both", expand=True)
 
@@ -392,6 +394,7 @@ class RuntimeApp(tk.Tk):
         self.iq_target.clear()
         self.iq.clear()
         self.id_current.clear()
+        self.velocity.clear()
         self.plot_t0_mks_ms = None
         self.last_sample_seq = None
         self.dropped_samples = 0
@@ -981,6 +984,7 @@ class RuntimeApp(tk.Tk):
         target_iq = float(sample.get("target_iq_ma", 0)) / 1000.0
         iq = float(sample.get("iq_ma", 0)) / 1000.0
         id_current = float(sample.get("id_ma", 0)) / 1000.0
+        velocity = float(sample.get("velocity_mrad_s", 0)) / 1000.0
         fault = str(sample.get("fault", "NONE"))
         if fault not in {"", "NONE"}:
             self.fault = fault
@@ -998,6 +1002,7 @@ class RuntimeApp(tk.Tk):
             self.iq_target.append(target_iq)
             self.iq.append(iq)
             self.id_current.append(id_current)
+            self.velocity.append(velocity)
 
         self.logger.sample({
             "pc_frame_seq": sample.get("pc_frame_seq", ""),
@@ -1007,6 +1012,7 @@ class RuntimeApp(tk.Tk):
             "target_iq_a": target_iq,
             "iq_a": iq,
             "id_a": id_current,
+            "velocity_rad_s": velocity,
             "dropped_samples_total": self.dropped_samples,
         })
         self.logger.uno_mks({
@@ -1022,6 +1028,7 @@ class RuntimeApp(tk.Tk):
         self.latest_live_text = (
             f"Motor enabled: {self.enabled} | fault={fault}\n"
             f"Iq target / measured / Id: {target_iq:+.4f} / {iq:+.4f} / {id_current:+.4f} A\n"
+            f"Encoder velocity: {velocity:+.4f} rad/s\n"
             f"MKS telemetry sequence: {sequence} | missing MKS samples: {self.dropped_samples}\n"
             f"PC ASCII sequence gaps: {self.pc_ascii_drops}\n"
             f"Last control sequence seen by MKS: {int(sample.get('mks_last_control_seq', 0))}\n"
@@ -1089,10 +1096,24 @@ class RuntimeApp(tk.Tk):
         self.current_canvas.draw_idle()
 
         self.command_ax.clear()
+        self.command_velocity_ax.clear()
         self._style_axis(self.command_fig, self.command_ax, "MKS test time [s]", "Iq target [A]")
-        self.command_ax.plot(self.t, self.iq_target, label="Iq target [A]", linewidth=1.4)
+        self.command_velocity_ax.set_ylabel("Measured velocity [rad/s]", color=TEXT)
+        self.command_velocity_ax.tick_params(colors=TEXT)
+        for spine in self.command_velocity_ax.spines.values():
+            spine.set_color(MUTED)
+        target_line = self.command_ax.plot(
+            self.t, self.iq_target, label="Iq target [A]", linewidth=1.4
+        )[0]
+        velocity_line = self.command_velocity_ax.plot(
+            self.t, self.velocity, label="Measured velocity [rad/s]", linewidth=1.2
+        )[0]
         self.command_ax.margins(x=0.01)
-        self.command_ax.legend(facecolor=PANEL, labelcolor=TEXT)
+        self.command_ax.legend(
+            [target_line, velocity_line],
+            [target_line.get_label(), velocity_line.get_label()],
+            facecolor=PANEL, labelcolor=TEXT,
+        )
         self.command_fig.tight_layout()
         self.command_canvas.draw_idle()
 

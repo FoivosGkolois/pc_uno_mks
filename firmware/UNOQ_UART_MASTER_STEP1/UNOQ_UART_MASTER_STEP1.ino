@@ -154,13 +154,14 @@ struct __attribute__((packed)) TestCaptureSample {
   int16_t target_ma = 0;
   int16_t iq_ma = 0;
   int16_t id_ma = 0;
+  int32_t velocity_mrad_s = 0;
   uint8_t fault = 0;
   uint16_t last_control_sequence = 0;
 };
 
-static_assert(sizeof(TestCaptureSample) == 15, "Unexpected test capture sample size");
-static_assert(kTestCaptureMaxSamples * sizeof(TestCaptureSample) <= 90000,
-              "Test capture buffer exceeds the intended 90 kB RAM budget");
+static_assert(sizeof(TestCaptureSample) == 19, "Unexpected test capture sample size");
+static_assert(kTestCaptureMaxSamples * sizeof(TestCaptureSample) <= 114000,
+              "Test capture buffer exceeds the intended 114 kB RAM budget");
 
 struct MksLinkDiagnostics {
   bool valid = false;
@@ -601,6 +602,7 @@ bool encodeTelemetryBurst() {
       encoder.putI16(sample.target_ma);
       encoder.putI16(sample.iq_ma);
       encoder.putI16(sample.id_ma);
+      encoder.putI32(sample.velocity_mrad_s);
       encoder.putU8(sample.fault);
       encoder.putU16(sample.last_control_sequence);
     }
@@ -1558,10 +1560,11 @@ void handleTelemetry(const Packet& packet) {
   Decoder d(packet.payload, packet.payload_length);
   uint32_t t_ms = 0;
   int16_t target_ma = 0, iq_ma = 0, id_ma = 0;
+  int32_t velocity_mrad_s = 0;
   uint8_t fault_raw = 0;
   uint16_t last_control_sequence_received = 0;
   if (!d.getU32(t_ms) || !d.getI16(target_ma) || !d.getI16(iq_ma) ||
-      !d.getI16(id_ma) || !d.getU8(fault_raw) ||
+      !d.getI16(id_ma) || !d.getI32(velocity_mrad_s) || !d.getU8(fault_raw) ||
       !d.getU16(last_control_sequence_received) || !d.finished()) return;
 
   if (mks_telemetry_sequence_seen) {
@@ -1581,6 +1584,7 @@ void handleTelemetry(const Packet& packet) {
   captured.target_ma = target_ma;
   captured.iq_ma = iq_ma;
   captured.id_ma = id_ma;
+  captured.velocity_mrad_s = velocity_mrad_s;
   captured.fault = fault_raw;
   captured.last_control_sequence = last_control_sequence_received;
   if (appendTestCapture(captured)) {

@@ -15,7 +15,7 @@ else:
 
 
 class SerialClient:
-    KEEPALIVE_PERIOD_S = 0.10
+    KEEPALIVE_PERIOD_S = 1.0
     KEEPALIVE_LINE = "CMD,id=0,name=KEEPALIVE"
 
     def __init__(self, on_record: Callable[[dict[str, Any]], None]):

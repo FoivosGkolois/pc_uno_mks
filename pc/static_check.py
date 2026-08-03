@@ -78,8 +78,9 @@ checks: list[tuple[bool, str]] = [
      "Events are not spammed by telemetry and requested effort is not repeated"),
     ("_keepalive_worker" in serial_client and
      'KEEPALIVE_LINE = "CMD,id=0,name=KEEPALIVE"' in serial_client and
-     "kPcTimeoutMs = 1000" in uno,
-     "PC keepalive is independent of GUI rendering with a 1 s supervisor"),
+     "KEEPALIVE_PERIOD_S = 1.0" in serial_client and
+     "kPcTimeoutMs = 3500" in uno,
+     "PC keepalive is a quiet 1 Hz heartbeat with a 3.5 s supervisor"),
     ("currentMksLinkTimeoutMs" in uno and
      "configured_telemetry_ms * 3u + 100u" in uno,
      "MKS liveness timeout scales with configured telemetry period"),

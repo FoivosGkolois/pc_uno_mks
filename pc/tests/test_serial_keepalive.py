@@ -52,9 +52,11 @@ class SerialKeepaliveTests(unittest.TestCase):
         client.serial = fake
         client._stop.clear()
         client.set_keepalive_enabled(True)
+        self.assertEqual(client.KEEPALIVE_PERIOD_S, 1.0)
+        client.KEEPALIVE_PERIOD_S = 0.05
         worker = threading.Thread(target=client._keepalive_worker, args=(fake,))
         worker.start()
-        time.sleep(0.24)
+        time.sleep(0.12)
         client._stop.set()
         worker.join(timeout=1.0)
 

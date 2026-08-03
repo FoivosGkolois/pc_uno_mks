@@ -67,7 +67,7 @@ using binary_link::RuntimeState;
 constexpr uint32_t kUsbBaud = 115200;
 constexpr uint32_t kLinkBaud = 230400;
 constexpr uint32_t kControlPeriodUs = 10000;  // 100 Hz
-constexpr uint32_t kPcTimeoutMs = 1000;
+constexpr uint32_t kPcTimeoutMs = 3500;
 constexpr uint32_t kMksLinkTimeoutMs = 500;
 constexpr uint32_t kTransactionRetryMs = 350;
 constexpr uint32_t kEnableRetryMs = 1000;

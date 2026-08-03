@@ -1,0 +1,9 @@
+PATCH 12 - QUIET KEEPALIVE
+
+- PC keepalive reduced from 10 Hz to 1 Hz.
+- UNO Q PC-loss supervisor relaxed from 1.0 s to 3.5 s.
+- KEEPALIVE remains silent: no ACK and no telemetry response.
+- No changes to MKS link, 100 Hz control task, bulk trace streaming, PI, FOC, ramps, or safety stop flow.
+
+Purpose:
+Remove unnecessary PC->UNO command traffic and prevent real commands from waiting behind repeated heartbeats.

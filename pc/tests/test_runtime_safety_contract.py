@@ -97,7 +97,7 @@ class RuntimeSafetyContractTests(unittest.TestCase):
         self.assertIn("_keepalive_worker", SERIAL_CLIENT)
         periodic = APP[APP.index("    def _periodic"):APP.index("    def _refresh_pending_done")]
         self.assertNotIn("KEEPALIVE", periodic)
-        self.assertIn("kPcTimeoutMs = 1000", UNO)
+        self.assertIn("kPcTimeoutMs = 3500", UNO)
 
     def test_enable_pending_is_covered_by_pc_keepalive(self):
         enable = APP[APP.index("    def enable_motor"):APP.index("    def _after_enable")]

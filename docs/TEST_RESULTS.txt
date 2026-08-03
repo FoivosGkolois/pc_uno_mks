@@ -1,11 +1,4 @@
-Automatic checks
-- Python unittest suite: 81/81 PASS.
-- UNO Q and UNO R4 host translation-unit compile/runtime checks: PASS.
-- Static communication/safety checks: PASS except the pre-existing user_settings default-effort check (stored non-zero effort); patch does not modify user settings.
-
-Hardware checks remaining
-- First plot contains ramp-up, hold, ramp-down and final zero sample.
-- Delay from motor target reaching zero to TEST_DATA_COMPLETE is near-immediate.
-- Second test starts without waiting for previous trace transfer.
-- PC ASCII sequence gaps remain 0 and no binary CRC/parser errors appear.
-- MKS control timing counters do not degrade during USB bursts.
+Python unit tests: 81/81 PASS.
+Static checks: all communication/safety checks PASS.
+Known pre-existing static-check failure remains: saved default effort in config/user_settings.json is non-zero.
+Hardware validation required: consecutive tests followed immediately by DISABLE.

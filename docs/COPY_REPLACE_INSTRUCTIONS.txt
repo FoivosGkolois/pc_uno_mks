@@ -1,19 +1,20 @@
 BASELINE
-Current source: pc_uno_mks(2).zip, including Patch 10.
+Current source: pc_uno_mks with Patch 11 already applied.
 
 COPY / REPLACE
 Extract this ZIP into:
 D:\Downloads\pc_uno_mks
 
 Replace only:
-1. firmware\UNOQ_UART_MASTER_STEP1\UNOQ_UART_MASTER_STEP1.ino
+1. pc\serial_client.py
 2. pc\static_check.py
-3. pc\tests\test_firmware_invariants.py
-4. pc\tests\unoq_gateway_host_compile.cpp
+3. pc\tests\test_serial_keepalive.py
+4. pc\tests\test_runtime_safety_contract.py
+5. firmware\UNOQ_UART_MASTER_STEP1\UNOQ_UART_MASTER_STEP1.ino
 
 DO NOT change or upload MKS firmware.
 
 RUN
 1. Run 02_RUN_TESTS.bat.
 2. Upload only UNOQ_UART_MASTER_STEP1.ino to UNO Q.
-3. Run two consecutive 3 s tests.
+3. Connect, enable, run two consecutive tests, then press DISABLE.

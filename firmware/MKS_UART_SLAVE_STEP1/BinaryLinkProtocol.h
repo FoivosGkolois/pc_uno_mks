@@ -27,8 +27,8 @@ constexpr uint16_t kCrcInitial = 0xFFFFu;
 // Fixed payload contracts. Both endpoints compile the same header.
 constexpr uint8_t kHelloPayloadSize = 4;
 constexpr uint8_t kAckPayloadSize = 2;
-constexpr uint8_t kConfigInitPayloadSize = 30;
-constexpr uint8_t kPiPayloadSize = 20;
+constexpr uint8_t kConfigInitPayloadSize = 36;
+constexpr uint8_t kPiPayloadSize = 24;
 constexpr uint8_t kEnablePayloadSize = 6;
 constexpr uint8_t kControlPayloadSize = 4;
 constexpr uint8_t kReceiptAckPayloadSize = 2;

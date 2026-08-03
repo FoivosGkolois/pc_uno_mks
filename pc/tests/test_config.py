@@ -37,8 +37,19 @@ class ConfigTests(unittest.TestCase):
             ToolConfig(test_duration_s=121.0).validate()
 
     def test_iq_limit_range(self):
+        ToolConfig(iq_limit_a=7.0).validate()
         with self.assertRaises(ValueError):
-            ToolConfig(iq_limit_a=4.1).validate()
+            ToolConfig(iq_limit_a=7.1).validate()
+
+    def test_foc_period_has_no_tuning_floor(self):
+        ToolConfig(foc_period_us=1).validate()
+        ToolConfig(foc_period_us=250).validate()
+        with self.assertRaises(ValueError):
+            ToolConfig(foc_period_us=0).validate()
+
+    def test_lpf_accepts_zero_and_values_above_old_limit(self):
+        ToolConfig(tf_q_s=0.0, tf_d_s=0.0).validate()
+        ToolConfig(tf_q_s=0.5, tf_d_s=0.5).validate()
 
     def test_sign_validation(self):
         with self.assertRaises(ValueError):

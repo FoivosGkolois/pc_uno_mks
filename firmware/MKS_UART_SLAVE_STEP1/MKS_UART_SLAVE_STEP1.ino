@@ -59,12 +59,10 @@ constexpr uint32_t LINK_BAUD = 230400;
 constexpr int LINK_RX_PIN = 23;
 constexpr int LINK_TX_PIN = 5;
 constexpr float SUPPLY_V = 24.0f;
-constexpr int32_t ABS_CURRENT_MA = 4000;
+constexpr int32_t ABS_CURRENT_MA = 7000;
 constexpr uint32_t COMMAND_TIMEOUT_MS = 200;
 constexpr uint32_t FIRST_COMMAND_TIMEOUT_MS = 500;
 constexpr uint32_t MOTION_PERIOD_US = 1000;
-constexpr uint32_t MIN_FOC_PERIOD_US = 500;
-constexpr uint32_t MAX_FOC_PERIOD_US = 2000;
 constexpr uint32_t MIN_TELEMETRY_MS = 10;
 constexpr uint32_t MAX_TELEMETRY_MS = 1000;
 constexpr uint32_t FOC_STACK = 8192;
@@ -409,25 +407,14 @@ void setFault(FaultCode reason) {
   fault_code = reason;
 }
 
-bool validatePI(const CurrentPI& pi) {
-  return pi.p_q_milli >= 0 && pi.p_q_milli <= 10000000 &&
-         pi.i_q_milli >= 0 && pi.i_q_milli <= 1000000000 &&
-         pi.p_d_milli >= 0 && pi.p_d_milli <= 10000000 &&
-         pi.i_d_milli >= 0 && pi.i_d_milli <= 1000000000 &&
-         pi.tf_q_us >= 10 && pi.tf_q_us <= 50000 &&
-         pi.tf_d_us >= 10 && pi.tf_d_us <= 50000;
-}
-
 bool validateInitConfig(const InitConfig& cfg) {
   return cfg.voltage_limit_mv >= 1000 && cfg.voltage_limit_mv <= 24000 &&
          cfg.alignment_voltage_mv >= 500 && cfg.alignment_voltage_mv <= 6000 &&
-         cfg.foc_period_us >= limits::MIN_FOC_PERIOD_US &&
-         cfg.foc_period_us <= limits::MAX_FOC_PERIOD_US &&
+         cfg.foc_period_us > 0 &&
          (cfg.modulation == 0 || cfg.modulation == 1) &&
          cfg.telemetry_ms >= limits::MIN_TELEMETRY_MS &&
          cfg.telemetry_ms <= limits::MAX_TELEMETRY_MS &&
-         (cfg.display_angle_sign == -1 || cfg.display_angle_sign == 1) &&
-         validatePI(cfg.pi);
+         (cfg.display_angle_sign == -1 || cfg.display_angle_sign == 1);
 }
 
 void applyPIToMotor(const CurrentPI& pi) {
@@ -837,14 +824,9 @@ void sendRuntimeResponse(const ControlResponse& response) {
 }
 
 bool decodePI(Decoder& d, CurrentPI& pi) {
-  uint16_t tf_q_us = 0;
-  uint16_t tf_d_us = 0;
-  if (!d.getI32(pi.p_q_milli) || !d.getI32(pi.i_q_milli) ||
-      !d.getU16(tf_q_us) || !d.getI32(pi.p_d_milli) ||
-      !d.getI32(pi.i_d_milli) || !d.getU16(tf_d_us)) return false;
-  pi.tf_q_us = tf_q_us;
-  pi.tf_d_us = tf_d_us;
-  return true;
+  return d.getI32(pi.p_q_milli) && d.getI32(pi.i_q_milli) &&
+         d.getU32(pi.tf_q_us) && d.getI32(pi.p_d_milli) &&
+         d.getI32(pi.i_d_milli) && d.getU32(pi.tf_d_us);
 }
 
 void queueControl(const ControlCommand& command, MessageType request) {
@@ -993,13 +975,13 @@ void handlePacket(const Packet& packet) {
       InitConfig candidate = init_cfg;
       uint16_t voltage_limit_mv = 0;
       uint16_t alignment_voltage_mv = 0;
-      uint16_t foc_period_us = 0;
+      uint32_t foc_period_us = 0;
       uint16_t telemetry_ms = 0;
       uint8_t modulation = 0;
       int8_t display_angle_sign = 0;
       if (!d.getU16(voltage_limit_mv) ||
           !d.getU16(alignment_voltage_mv) ||
-          !d.getU16(foc_period_us) ||
+          !d.getU32(foc_period_us) ||
           !d.getU16(telemetry_ms) ||
           !decodePI(d, candidate.pi) ||
           !d.getU8(modulation) ||
@@ -1069,8 +1051,6 @@ void handlePacket(const Packet& packet) {
       CurrentPI pi;
       if (!decodePI(d, pi) || !d.finished()) {
         sendNack(packet.sequence, packet.type, ReasonCode::INVALID_PAYLOAD);
-      } else if (!validatePI(pi)) {
-        sendNack(packet.sequence, packet.type, ReasonCode::INVALID_PI);
       } else if (!runtime_started) {
         sendNack(packet.sequence, packet.type, ReasonCode::INIT_FOC_FIRST);
       } else {
@@ -1091,11 +1071,8 @@ void handlePacket(const Packet& packet) {
       if (!d.getI16(limit_ma) || !d.getI8(cmd_sign) ||
           !d.getI8(angle_sign) || !d.getU16(telemetry_ms) || !d.finished()) {
         sendNack(packet.sequence, packet.type, ReasonCode::INVALID_PAYLOAD);
-      } else if (limit_ma < 50 || limit_ma > limits::ABS_CURRENT_MA ||
-                 (cmd_sign != -1 && cmd_sign != 1) ||
-                 (angle_sign != -1 && angle_sign != 1) ||
-                 telemetry_ms < limits::MIN_TELEMETRY_MS ||
-                 telemetry_ms > limits::MAX_TELEMETRY_MS) {
+      } else if ((cmd_sign != -1 && cmd_sign != 1) ||
+                 (angle_sign != -1 && angle_sign != 1)) {
         sendNack(packet.sequence, packet.type,
                  ReasonCode::INVALID_ENABLE_CONFIG);
       } else if (!runtime_started) {

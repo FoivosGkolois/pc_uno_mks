@@ -49,8 +49,9 @@ class ToolConfig:
             raise ValueError("Voltage limit must be 1–24 V")
         if not 0.5 <= self.alignment_voltage_v <= 6.0:
             raise ValueError("Alignment voltage must be 0.5–6 V")
-        if not 500 <= self.foc_period_us <= 2000:
-            raise ValueError("FOC period must be 500–2000 µs")
+        # No arbitrary tuning range: only values representable by the internal protocol.
+        if not 1 <= self.foc_period_us <= 0xFFFFFFFF:
+            raise ValueError("FOC period must be a positive integer")
         if self.modulation not in {"SinePWM", "SpaceVectorPWM"}:
             raise ValueError("Unknown PWM modulation")
 
@@ -61,15 +62,16 @@ class ToolConfig:
             if not 0.0 <= value <= 1_000_000.0:
                 raise ValueError(f"{name} is outside firmware limits")
         for name, value in (("Tf q", self.tf_q_s), ("Tf d", self.tf_d_s)):
-            if not 0.00001 <= value <= 0.05:
-                raise ValueError(f"{name} must be 10 µs–50 ms")
+            # Zero disables practical smoothing; the upper bound is only the u32 µs wire format.
+            if not 0.0 <= value <= 4294.967295:
+                raise ValueError(f"{name} must be non-negative and protocol-representable")
 
         if not -1.0 <= self.effort <= 1.0:
             raise ValueError("Effort must be between -1 and +1")
         if not 0.2 <= self.test_duration_s <= 120.0:
             raise ValueError("Test hold duration must be 0.2–120 s")
-        if not 0.05 <= self.iq_limit_a <= 4.0:
-            raise ValueError("Iq limit must be 0.05–4.0 A")
+        if not 0.05 <= self.iq_limit_a <= 7.0:
+            raise ValueError("Iq limit must be 0.05–7.0 A")
         if not 0.01 <= self.current_slew_a_s <= 200.0:
             raise ValueError("Iq slew must be 0.01–200 A/s")
         if self.command_sign not in {-1, 1}:

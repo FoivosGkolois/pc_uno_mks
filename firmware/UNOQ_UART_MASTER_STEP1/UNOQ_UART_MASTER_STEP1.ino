@@ -76,7 +76,6 @@ constexpr uint32_t kInitRequestRetryMs = 1000;
 constexpr uint32_t kInitConfirmationTimeoutMs = 60000;
 constexpr uint32_t kPriorityStopRetryMs = 100;
 constexpr uint8_t kPriorityStopMaxAttempts = 5;
-constexpr int32_t kMaxIqMa = 4000;
 constexpr uint32_t kMinTestDurationMs = 200;
 constexpr uint32_t kMaxTestDurationMs = 60000;
 constexpr size_t kUsbCriticalQueueDepth = 32;
@@ -230,7 +229,6 @@ FaultCode mks_fault = FaultCode::NONE;
 gateway_runtime::TimedTestController timed_test;
 int64_t applied_iq_internal_ua = 0;
 int32_t iq_limit_ma = 1000;
-int32_t enabled_iq_ceiling_ma = 1000;
 int32_t slew_ma_s = 300;
 int32_t command_sign = 1;
 uint32_t configured_telemetry_ms = 50;
@@ -1076,19 +1074,18 @@ bool parseUsbCommand(char* line, UsbCommand& out) {
 
 bool encodeConfig(const UsbCommand& cmd, uint8_t* payload, uint8_t& length) {
   if (cmd.voltage_limit_mv > 65535 || cmd.alignment_voltage_mv > 65535 ||
-      cmd.foc_period_us > 65535 || cmd.telemetry_ms > 65535 ||
-      cmd.tf_q_us > 65535 || cmd.tf_d_us > 65535) return false;
+      cmd.telemetry_ms > 65535 || cmd.foc_period_us == 0) return false;
   Encoder e(payload, binary_link::kMaxPayloadSize);
   e.putU16(static_cast<uint16_t>(cmd.voltage_limit_mv));
   e.putU16(static_cast<uint16_t>(cmd.alignment_voltage_mv));
-  e.putU16(static_cast<uint16_t>(cmd.foc_period_us));
+  e.putU32(cmd.foc_period_us);
   e.putU16(static_cast<uint16_t>(cmd.telemetry_ms));
   e.putI32(cmd.p_q_milli);
   e.putI32(cmd.i_q_milli);
-  e.putU16(static_cast<uint16_t>(cmd.tf_q_us));
+  e.putU32(cmd.tf_q_us);
   e.putI32(cmd.p_d_milli);
   e.putI32(cmd.i_d_milli);
-  e.putU16(static_cast<uint16_t>(cmd.tf_d_us));
+  e.putU32(cmd.tf_d_us);
   e.putU8(static_cast<uint8_t>(cmd.modulation));
   e.putI8(static_cast<int8_t>(cmd.display_angle_sign));
   length = static_cast<uint8_t>(e.size());
@@ -1096,14 +1093,13 @@ bool encodeConfig(const UsbCommand& cmd, uint8_t* payload, uint8_t& length) {
 }
 
 bool encodePI(const UsbCommand& cmd, uint8_t* payload, uint8_t& length) {
-  if (cmd.tf_q_us > 65535 || cmd.tf_d_us > 65535) return false;
   Encoder e(payload, binary_link::kMaxPayloadSize);
   e.putI32(cmd.p_q_milli);
   e.putI32(cmd.i_q_milli);
-  e.putU16(static_cast<uint16_t>(cmd.tf_q_us));
+  e.putU32(cmd.tf_q_us);
   e.putI32(cmd.p_d_milli);
   e.putI32(cmd.i_d_milli);
-  e.putU16(static_cast<uint16_t>(cmd.tf_d_us));
+  e.putU32(cmd.tf_d_us);
   length = static_cast<uint8_t>(e.size());
   return e.ok() && length == binary_link::kPiPayloadSize;
 }
@@ -1222,11 +1218,8 @@ void handleControlCommand(const UsbCommand& cmd) {
       sendUsbNack(cmd.id, cmd.name, "ALREADY_ENABLED");
       return;
     }
-    if (cmd.iq_limit_ma < 50 || cmd.iq_limit_ma > kMaxIqMa ||
-        cmd.slew_ma_s < 10 || cmd.slew_ma_s > 200000 ||
-        (cmd.command_sign != -1 && cmd.command_sign != 1) ||
-        (cmd.display_angle_sign != -1 && cmd.display_angle_sign != 1) ||
-        cmd.telemetry_ms < 10 || cmd.telemetry_ms > 1000) {
+    if ((cmd.command_sign != -1 && cmd.command_sign != 1) ||
+        (cmd.display_angle_sign != -1 && cmd.display_angle_sign != 1)) {
       sendUsbNack(cmd.id, cmd.name, "INVALID_ENABLE_CONFIG");
       return;
     }
@@ -1236,7 +1229,6 @@ void handleControlCommand(const UsbCommand& cmd) {
       sendUsbNack(cmd.id, cmd.name, "INVALID_ENABLE_ENCODING");
       return;
     }
-    enabled_iq_ceiling_ma = cmd.iq_limit_ma;
     iq_limit_ma = cmd.iq_limit_ma;
     slew_ma_s = cmd.slew_ma_s;
     command_sign = cmd.command_sign;
@@ -1269,15 +1261,6 @@ void handleControlCommand(const UsbCommand& cmd) {
     if (cmd.duration_ms < kMinTestDurationMs ||
         cmd.duration_ms > kMaxTestDurationMs) {
       sendUsbNack(cmd.id, cmd.name, "DURATION_RANGE");
-      return;
-    }
-    if (cmd.iq_limit_ma < 50 ||
-        cmd.iq_limit_ma > enabled_iq_ceiling_ma) {
-      sendUsbNack(cmd.id, cmd.name, "IQ_LIMIT_EXCEEDS_ENABLED_CEILING");
-      return;
-    }
-    if (cmd.slew_ma_s < 10 || cmd.slew_ma_s > 200000) {
-      sendUsbNack(cmd.id, cmd.name, "SLEW_RANGE");
       return;
     }
     iq_limit_ma = cmd.iq_limit_ma;
@@ -1884,7 +1867,7 @@ void serviceControlStream() {
   const int64_t desired_internal_ua = command_sign * desired_user_ua;
   applied_iq_internal_ua = gateway_runtime::slewTowardUa(
       applied_iq_internal_ua, desired_internal_ua, slew_ma_s, dt_us);
-  const int64_t absolute_limit_ua = static_cast<int64_t>(kMaxIqMa) * 1000LL;
+  const int64_t absolute_limit_ua = static_cast<int64_t>(abs(iq_limit_ma)) * 1000LL;
   if (applied_iq_internal_ua > absolute_limit_ua) {
     applied_iq_internal_ua = absolute_limit_ua;
   } else if (applied_iq_internal_ua < -absolute_limit_ua) {
@@ -1894,7 +1877,8 @@ void serviceControlStream() {
   uint8_t payload[binary_link::kControlPayloadSize]{};
   Encoder encoder(payload, sizeof(payload));
   const int32_t target_ma = gateway_runtime::roundUaToMa(applied_iq_internal_ua);
-  encoder.putI16(static_cast<int16_t>(constrain(target_ma, -kMaxIqMa, kMaxIqMa)));
+  encoder.putI16(static_cast<int16_t>(constrain(
+      target_ma, static_cast<int32_t>(-32768), static_cast<int32_t>(32767))));
   encoder.putU16(0);
   ++control_sequence;
   if (control_sequence == 0) ++control_sequence;

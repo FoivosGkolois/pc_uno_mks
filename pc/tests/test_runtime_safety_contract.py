@@ -47,7 +47,7 @@ class RuntimeSafetyContractTests(unittest.TestCase):
 
     def test_runtime_payloads_are_explicit_and_validated(self):
         self.assertIn("decodePI", MKS)
-        self.assertIn("ReasonCode::INVALID_PI", MKS)
+        self.assertNotIn("validatePI", MKS)
         self.assertIn("ReasonCode::INVALID_ENABLE_CONFIG", MKS)
         self.assertIn("d.getI16(target_ma)", MKS)
 
@@ -71,8 +71,8 @@ class RuntimeSafetyContractTests(unittest.TestCase):
         self.assertIn("duration_ms=round(self.cfg.test_duration_s * 1000.0)", start)
         self.assertIn("iq_limit_ma=milli(self.cfg.iq_limit_a)", start)
         self.assertIn("slew_ma_s=milli(self.cfg.current_slew_a_s)", start)
-        self.assertIn("enabled_iq_ceiling_ma", UNO)
-        self.assertIn("IQ_LIMIT_EXCEEDS_ENABLED_CEILING", UNO)
+        self.assertNotIn("IQ_LIMIT_EXCEEDS_ENABLED_CEILING", UNO)
+        self.assertIn("iq_limit_ma = cmd.iq_limit_ma", UNO)
 
     def test_unsolicited_reliable_events_have_unique_sequences(self):
         self.assertIn("uint16_t event_sequence = 0", MKS)

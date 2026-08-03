@@ -1,0 +1,15 @@
+PATCH 13 — GUI-OWNED PARAMETER LIMITS
+
+Changes:
+- FOC period: removes the 500–2000 us tuning restriction. GUI accepts any positive protocol-representable value.
+- Iq limit: GUI range becomes 0.05–7.0 A. MKS current ceiling becomes 7 A.
+- LPF Tf: removes the old 10 us–50 ms tuning range. Zero and larger values are supported through u32 microseconds.
+- Duplicate FOC/Iq/LPF range rejection is removed from UNO Q and MKS. Structural decoding, state-machine safety, signs, CRC, motor-disable flow, watchdogs, and the 7 A runtime clamp remain.
+- Voltage handling is unchanged: GUI/MKS voltage limit remains 1–24 V and MKS supply remains hardcoded at 24 V.
+
+No changes to:
+- UNO↔MKS 100 Hz command timing
+- USB bulk streaming
+- FOC algorithm or PI equations
+- telemetry fields
+- default motor-disabled behavior

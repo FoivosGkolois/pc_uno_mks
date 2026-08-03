@@ -62,9 +62,9 @@ int main() {
   uint8_t payload[binary_link::kMaxPayloadSize]{};
   uint8_t length = 0;
   assert(encodeConfig(command, payload, length));
-  assert(length == 30);
+  assert(length == 36);
   assert(encodePI(command, payload, length));
-  assert(length == 20);
+  assert(length == 24);
 
 #if defined(ARDUINO_UNO_Q)
   Serial3.clear();

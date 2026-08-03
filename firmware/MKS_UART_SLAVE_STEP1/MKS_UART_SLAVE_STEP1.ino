@@ -662,9 +662,10 @@ void updateFastSnapshot(uint32_t actual_period_us) {
   }
 
   const float angle_relative = motor.shaftAngle() - (angle_zero_mrad / 1000.0f);
-  s.angle_user_mrad = init_cfg.display_angle_sign *
-      static_cast<int32_t>(lroundf(angle_relative * 1000.0f));
-  s.velocity_user_mrad_s = init_cfg.display_angle_sign *
+  // Preserve the encoder's native sign in firmware telemetry. Any optional
+  // display inversion is PC-only and must not alter protocol or logged data.
+  s.angle_user_mrad = static_cast<int32_t>(lroundf(angle_relative * 1000.0f));
+  s.velocity_user_mrad_s =
       static_cast<int32_t>(lroundf(motor.shaftVelocity() * 1000.0f));
   if (motor_enabled) {
     s.uq_mv = static_cast<int32_t>(lroundf(motor.voltage.q * 1000.0f));

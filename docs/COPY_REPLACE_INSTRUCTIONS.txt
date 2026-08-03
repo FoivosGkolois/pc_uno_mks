@@ -1,10 +1,5 @@
-PATCH 14 COPY / REPLACE INSTRUCTIONS
-
-Extract this ZIP into the root of the current pc_uno_mks folder and replace the included files.
-Do not delete unrelated files.
-
-Because the MKS<->UNO telemetry frame changed, upload both firmwares in this order:
-1. firmware/MKS_UART_SLAVE_STEP1/MKS_UART_SLAVE_STEP1.ino
-2. firmware/UNOQ_UART_MASTER_STEP1/UNOQ_UART_MASTER_STEP1.ino
-
-Then launch with 01_RUN_GUI.bat and run one short test.
+1. Close the GUI.
+2. Copy pc\app.py from this patch into D:\Downloads\pc_uno_mks\pc\app.py
+3. Choose Replace when Windows asks.
+4. No firmware upload is required.
+5. Run 02_RUN_TESTS.bat, then open the GUI and run one short test.

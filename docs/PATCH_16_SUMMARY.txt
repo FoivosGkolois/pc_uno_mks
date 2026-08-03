@@ -1,0 +1,9 @@
+PATCH 16 — IQ/VELOCITY AXIS CLEANUP
+
+Changed only pc/app.py.
+
+- Iq target remains on the left y-axis.
+- Measured velocity is forced to the right y-axis.
+- Iq target line and left-axis labels are blue.
+- Velocity line and right-axis labels are yellow.
+- No protocol, firmware, logging, control, test timing, or sign-convention changes.

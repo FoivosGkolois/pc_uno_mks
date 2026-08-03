@@ -15,6 +15,6 @@
   "iq_limit_a": 4.0,
   "current_slew_a_s": 8.0,
   "command_sign": 1,
-  "display_angle_sign": -1,
+  "display_velocity_sign": 1,
   "telemetry_ms": 10
 }

@@ -26,7 +26,7 @@ class ToolConfig:
     iq_limit_a: float = 1.0
     current_slew_a_s: float = 0.3
     command_sign: int = 1
-    display_angle_sign: int = -1
+    display_velocity_sign: int = 1
     telemetry_ms: int = 10
 
     def normalized(self) -> "ToolConfig":
@@ -76,8 +76,8 @@ class ToolConfig:
             raise ValueError("Iq slew must be 0.01–200 A/s")
         if self.command_sign not in {-1, 1}:
             raise ValueError("Command sign must be -1 or +1")
-        if self.display_angle_sign not in {-1, 1}:
-            raise ValueError("Angle sign must be -1 or +1")
+        if self.display_velocity_sign not in {-1, 1}:
+            raise ValueError("Displayed velocity sign must be -1 or +1")
         if not 10 <= self.telemetry_ms <= 1000:
             raise ValueError("Telemetry period must be 10–1000 ms")
 
@@ -95,6 +95,9 @@ def load_config(path: Path) -> ToolConfig:
         return ToolConfig()
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
+        # One-time compatibility migration from the old GUI-only field name.
+        if "display_velocity_sign" not in raw and "display_angle_sign" in raw:
+            raw["display_velocity_sign"] = raw["display_angle_sign"]
         allowed = ToolConfig.__dataclass_fields__.keys()
         cfg = ToolConfig(**{key: value for key, value in raw.items() if key in allowed})
         cfg.validate()

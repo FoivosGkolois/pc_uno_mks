@@ -253,7 +253,7 @@ class RuntimeApp(tk.Tk):
         self._entry(manual, 2, "iq_limit_a", "User Iq limit [A]")
         self._entry(manual, 3, "current_slew_a_s", "Iq slew [A/s]")
         self._entry(manual, 4, "command_sign", "Command direction sign")
-        self._entry(manual, 5, "display_angle_sign", "Displayed angle sign")
+        self._entry(manual, 5, "display_velocity_sign", "Displayed velocity sign")
         self._entry(manual, 6, "telemetry_ms", "Telemetry period [ms]")
 
         ttk.Button(manual, text="ENABLE MOTOR AT ZERO", command=self.enable_motor).grid(
@@ -351,7 +351,7 @@ class RuntimeApp(tk.Tk):
             iq_limit_a=float(self.vars["iq_limit_a"].get()),
             current_slew_a_s=float(self.vars["current_slew_a_s"].get()),
             command_sign=int(self.vars["command_sign"].get()),
-            display_angle_sign=int(self.vars["display_angle_sign"].get()),
+            display_velocity_sign=int(self.vars["display_velocity_sign"].get()),
             telemetry_ms=int(self.vars["telemetry_ms"].get()),
         )
         cfg.validate()
@@ -521,7 +521,7 @@ class RuntimeApp(tk.Tk):
                 "foc_period_us": self.cfg.foc_period_us,
                 "modulation": self.cfg.modulation_code,
                 "telemetry_ms": self.cfg.telemetry_ms,
-                "display_angle_sign": self.cfg.display_angle_sign,
+                "display_angle_sign": 1,
                 **self._pi_fields(),
             }
             self._send("CONFIG_INIT", on_ack=self._after_init_config, **fields)
@@ -593,7 +593,7 @@ class RuntimeApp(tk.Tk):
                 iq_limit_ma=milli(self.cfg.iq_limit_a),
                 slew_ma_s=milli(self.cfg.current_slew_a_s),
                 command_sign=self.cfg.command_sign,
-                display_angle_sign=self.cfg.display_angle_sign,
+                display_angle_sign=1,
                 telemetry_ms=self.cfg.telemetry_ms,
             )
             self.status_var.set("ENABLING AT ZERO")
@@ -1098,15 +1098,39 @@ class RuntimeApp(tk.Tk):
         self.command_ax.clear()
         self.command_velocity_ax.clear()
         self._style_axis(self.command_fig, self.command_ax, "MKS test time [s]", "Iq target [A]")
-        self.command_velocity_ax.set_ylabel("Measured velocity [rad/s]", color=TEXT)
-        self.command_velocity_ax.tick_params(colors=TEXT)
+
+        # Keep the two physical quantities visually and spatially distinct:
+        # Iq uses the left y-axis; encoder velocity uses the right y-axis.
+        self.command_ax.yaxis.set_label_position("left")
+        self.command_ax.yaxis.tick_left()
+        self.command_ax.set_ylabel("Iq target [A]", color="#1f77b4", labelpad=8)
+        self.command_ax.tick_params(axis="y", colors="#1f77b4")
+
+        self.command_velocity_ax.yaxis.set_label_position("right")
+        self.command_velocity_ax.yaxis.tick_right()
+        self.command_velocity_ax.set_ylabel(
+            "Measured velocity [rad/s]", color="#f2c94c", labelpad=12
+        )
+        self.command_velocity_ax.tick_params(axis="y", colors="#f2c94c")
         for spine in self.command_velocity_ax.spines.values():
             spine.set_color(MUTED)
+
         target_line = self.command_ax.plot(
-            self.t, self.iq_target, label="Iq target [A]", linewidth=1.4
+            self.t,
+            self.iq_target,
+            label="Iq target [A]",
+            linewidth=1.4,
+            color="#1f77b4",
         )[0]
+        displayed_velocity = [
+            self.cfg.display_velocity_sign * value for value in self.velocity
+        ]
         velocity_line = self.command_velocity_ax.plot(
-            self.t, self.velocity, label="Measured velocity [rad/s]", linewidth=1.2
+            self.t,
+            displayed_velocity,
+            label="Measured velocity [rad/s]",
+            linewidth=1.2,
+            color="#f2c94c",
         )[0]
         self.command_ax.margins(x=0.01)
         self.command_ax.legend(

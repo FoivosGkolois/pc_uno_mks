@@ -1,0 +1,20 @@
+PATCH 15 — PC-ONLY VELOCITY DISPLAY SIGN
+
+Baseline:
+- pc_uno_mks(5).zip with Patch 14 v2 applied.
+
+Changes:
+1. Removes the GUI field "Displayed angle sign".
+2. Adds "Displayed velocity sign" (+1 or -1).
+3. Applies the sign only when plotting velocity in the GUI.
+4. Keeps MKS encoder velocity telemetry in its native signed form.
+5. Keeps UNO transport and CSV/session logging raw and unchanged.
+6. Migrates an existing saved display_angle_sign setting to display_velocity_sign once.
+
+Unchanged:
+- Motor control and FOC
+- PI/LPF settings
+- Test workflow and ramps
+- UNO-MKS and UNO-PC frame layouts
+- Current telemetry and logger fields
+- Enabled-at-zero behavior

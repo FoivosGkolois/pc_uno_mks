@@ -12,8 +12,8 @@
   "tf_d_s": 0.05,
   "effort": 1.0,
   "test_duration_s": 3.0,
-  "iq_limit_a": 1.5,
-  "current_slew_a_s": 50.0,
+  "iq_limit_a": 4.0,
+  "current_slew_a_s": 1.0,
   "command_sign": 1,
   "display_angle_sign": -1,
   "telemetry_ms": 10

@@ -94,7 +94,9 @@ class FirmwareInvariantTests(unittest.TestCase):
 
     def test_usb_transport_is_compact_event_driven_and_command_first(self):
         self.assertIn('#include "PcBinaryProtocol.h"', UNO)
-        self.assertIn("appendTestDumpFrame", UNO)
+        self.assertIn("encodeTelemetryBurst", UNO)
+        self.assertIn("kUsbTelemetryBurstTargetBytes = 768u", UNO)
+        self.assertIn("kUsbTelemetryBurstMinSamples = 40u", UNO)
         self.assertIn("encodeLinkDiagnosticsFrame", UNO)
         self.assertNotIn("kUsbTelemetryQueueDepth", UNO)
         telemetry = body(UNO, "handleTelemetry")

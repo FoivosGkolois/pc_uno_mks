@@ -1,24 +1,19 @@
-BASE FOLDER:
+BASELINE
+Current source: pc_uno_mks(2).zip, including Patch 10.
+
+COPY / REPLACE
+Extract this ZIP into:
 D:\Downloads\pc_uno_mks
 
-REPLACE:
+Replace only:
 1. firmware\UNOQ_UART_MASTER_STEP1\UNOQ_UART_MASTER_STEP1.ino
-2. pc\app.py
-3. pc\serial_client.py
-4. pc\static_check.py
-5. pc\tests\test_firmware_invariants.py
-6. pc\tests\unoq_gateway_host_compile.cpp
+2. pc\static_check.py
+3. pc\tests\test_firmware_invariants.py
+4. pc\tests\unoq_gateway_host_compile.cpp
 
-DO NOT CHANGE:
-- firmware\MKS_UART_SLAVE_STEP1\*
-- config\user_settings.json
-- PcBinaryProtocol.h
-- binary_stream_protocol.py
+DO NOT change or upload MKS firmware.
 
-AFTER REPLACE:
-1. Run 02_RUN_TESTS.bat
-2. Compile and upload only UNOQ_UART_MASTER_STEP1.ino to UNO Q
-3. Run 01_RUN_GUI.bat
-4. Execute two short consecutive tests
-5. Confirm that the second START_TEST ACK arrives immediately and that the plot
-   still completes with TEST_DATA_END and the expected sample count.
+RUN
+1. Run 02_RUN_TESTS.bat.
+2. Upload only UNOQ_UART_MASTER_STEP1.ino to UNO Q.
+3. Run two consecutive 3 s tests.

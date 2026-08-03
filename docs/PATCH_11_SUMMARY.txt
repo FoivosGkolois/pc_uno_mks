@@ -1,0 +1,21 @@
+PATCH 11 — STREAMED USB BULK TRANSFER
+
+Purpose
+- Remove the long post-test trace dump delay.
+- Keep UNO↔MKS control isolated from UNO↔PC transport.
+
+Behavior
+- Samples remain captured in the fixed RAM buffer.
+- During the test, once 40 unsent samples are available, they are emitted as one aggregated Serial.write() burst.
+- Existing CRC-protected 4-sample binary frames are preserved and concatenated inside the burst, so the PC parser/protocol does not change.
+- Application TX capacity: 1024 bytes.
+- Normal telemetry burst target: 768 bytes (3/4 of the defined application-side capacity).
+- At test completion, only the remaining partial tail is sent, then TEST_DATA_END.
+- Plot policy remains unchanged: plot is finalized only after TEST_DATA_END.
+- Critical ASCII ACK/NACK/events remain higher priority than telemetry bursts.
+
+Unchanged
+- MKS firmware and binary UART protocol.
+- 100 Hz control scheduler.
+- FOC, PI, effort mapping, slew, safety and watchdog behavior.
+- PC parser, logger and plot semantics.

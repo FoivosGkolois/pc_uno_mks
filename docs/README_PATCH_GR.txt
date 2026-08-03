@@ -1,28 +1,33 @@
-PATCH 9 — PC/UNO Q PROTOCOL EFFICIENCY
+PATCH 10 — BINARY BATCH TEST TRACE
 
-Στόχος
-- Να σταματήσει το συνεχές, περιττό ASCII telemetry προς το PC.
-- Να παραμείνουν άμεσα τα commands, ACK/NACK, STOP και faults.
-- Να μεταφέρονται τα test samples ως μικρά CRC-protected binary frames.
+Σκοπός
+------
+Μειώνει δραστικά τον χρόνο UNO Q -> PC μετά το τέλος του test, χωρίς αλλαγή
+στο control, στη MKS, στο FOC, στο PI, στα ramps ή στο τελικό plotting.
 
-Νέα ροή
-- Commands και state events: ASCII, event-based.
-- Test trace: compact binary frames, ένα frame ανά sample.
-- Link diagnostics: compact binary latest-value frame, χωρίς ουρά backlog.
-- Εκτός test: δεν γίνεται συνεχές live sample streaming.
-- Στο loop διαβάζονται πρώτα PC commands και μετά γίνεται USB output.
+Αλλαγή transport
+-----------------
+Πριν: ένα binary USB frame για κάθε telemetry sample.
+Τώρα: έως 4 πλήρη samples μέσα σε κάθε CRC-protected binary frame.
 
-Δεν αλλάζει
-- MKS firmware.
-- CONTROL_CMD 100 Hz UNO Q -> MKS.
-- FOC / PI / ramps / safety flow.
-- Test capture στα 100 Hz και τελικό plot.
+Για trace 307 samples:
+- πριν: περίπου 307 USB frames
+- τώρα: περίπου 77 USB frames
 
-Tests
-- Python unit tests: 80/80 PASS.
-- UNO Q host compile: PASS.
-- UNO R4 WiFi host compile: PASS.
-- Python syntax compile: PASS.
-- static_check.py: όλα τα communication/safety checks PASS. Μόνο το ήδη υπάρχον
-  check "Default effort is zero" αποτυγχάνει επειδή το current user_settings.json
-  έχει μη μηδενικό effort· το patch δεν αλλάζει user settings.
+Τα samples παραμένουν πλήρη και με την ίδια σειρά. ACK, NACK, STOP, faults
+και events εξακολουθούν να προηγούνται από το επόμενο data batch.
+
+Protocol
+--------
+Προστίθεται FrameType TELEMETRY_BATCH = 3.
+Payload:
+  sample_count:u8
+  sample[0..count-1], 15 bytes ανά sample
+Μέγιστο count ανά frame: 4.
+CRC16 και COBS framing παραμένουν όπως στο Patch 9.
+
+Αναμενόμενο hardware αποτέλεσμα
+-------------------------------
+Μετά το μηδενισμό του motor target, το TEST_DATA_END και το plot πρέπει να
+εμφανίζονται αισθητά γρηγορότερα. Για ~300 samples η καθυστέρηση δεν πρέπει
+να είναι δεκάδες δευτερόλεπτα.

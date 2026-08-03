@@ -130,6 +130,8 @@ int main() {
   test_capture_count = 1;
   test_dump_index = 0;
   test_dump_active = true;
+  test_capture_active = false;
+  test_data_begin_sent = true;
   test_capture_buffer[0] = TestCaptureSample{1, 100, 10, 9, 0, 0, 1};
   assert(enqueueUsb("DONE,id=10,name=INIT_FOC,result=PASS", true));
   assert(usb_ascii_frames_dropped == 0);

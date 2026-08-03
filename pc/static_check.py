@@ -61,7 +61,7 @@ checks: list[tuple[bool, str]] = [
      "void serviceUsbOutput()" in uno,
      "UNO Q isolates MKS control from USB/GUI service"),
     ("PcBinaryProtocol.h" in uno and "usb_telemetry_queue" not in uno and
-     "appendTestDumpFrame" in uno and "usb_critical_queue" in uno,
+     "encodeTelemetryBurst" in uno and "kUsbTelemetryBurstTargetBytes = 768u" in uno and "usb_critical_queue" in uno,
      "PC transport uses compact binary data frames and event-based ASCII control"),
     ("TimedTestController" in uno and "START_TEST" in uno and
      "TEST_COMPLETE" in uno,

@@ -9,8 +9,10 @@ MAX_ENCODED_FRAME = 96
 
 TELEMETRY_TYPE = 1
 LINK_DIAGNOSTICS_TYPE = 2
+TELEMETRY_BATCH_TYPE = 3
 
 _TELEMETRY = struct.Struct("<HIhhhBH")
+_TELEMETRY_BATCH_MAX_SAMPLES = 4
 _LINK_DIAGNOSTICS = struct.Struct("<IHIHHHHHIHHHHIIIIH")
 
 FAULT_NAMES = {
@@ -94,6 +96,20 @@ def encode_test_frame(frame_type: int, frame_sequence: int, payload: bytes) -> b
     return b"\x00" + bytes([MARKER]) + cobs_encode(raw) + b"\x00"
 
 
+
+def _telemetry_values(values: tuple[int, ...]) -> dict[str, int | str]:
+    mks_sequence, t_ms, target_iq_ma, iq_ma, id_ma, fault_code, last_control_seq = values
+    return {
+        "seq": mks_sequence,
+        "t_ms": t_ms,
+        "target_iq_ma": target_iq_ma,
+        "iq_ma": iq_ma,
+        "id_ma": id_ma,
+        "fault_code": fault_code,
+        "fault": FAULT_NAMES.get(fault_code, f"UNKNOWN_{fault_code}"),
+        "mks_last_control_seq": last_control_seq,
+    }
+
 def decode_binary_frame(encoded: bytes) -> BinaryFrame:
     raw = cobs_decode(encoded)
     if len(raw) < 7:
@@ -113,20 +129,30 @@ def decode_binary_frame(encoded: bytes) -> BinaryFrame:
     if frame_type == TELEMETRY_TYPE:
         if len(payload) != _TELEMETRY.size:
             raise ValueError("telemetry payload size mismatch")
-        mks_sequence, t_ms, target_iq_ma, iq_ma, id_ma, fault_code, last_control_seq = _TELEMETRY.unpack(payload)
         return BinaryFrame(
             frame_type="TELEMETRY",
             frame_sequence=frame_sequence,
-            values={
-                "seq": mks_sequence,
-                "t_ms": t_ms,
-                "target_iq_ma": target_iq_ma,
-                "iq_ma": iq_ma,
-                "id_ma": id_ma,
-                "fault_code": fault_code,
-                "fault": FAULT_NAMES.get(fault_code, f"UNKNOWN_{fault_code}"),
-                "mks_last_control_seq": last_control_seq,
-            },
+            values=_telemetry_values(_TELEMETRY.unpack(payload)),
+        )
+
+    if frame_type == TELEMETRY_BATCH_TYPE:
+        if not payload:
+            raise ValueError("telemetry batch payload is empty")
+        sample_count = payload[0]
+        expected_size = 1 + sample_count * _TELEMETRY.size
+        if sample_count < 1 or sample_count > _TELEMETRY_BATCH_MAX_SAMPLES:
+            raise ValueError("telemetry batch sample count invalid")
+        if len(payload) != expected_size:
+            raise ValueError("telemetry batch payload size mismatch")
+        samples = []
+        offset = 1
+        for _ in range(sample_count):
+            samples.append(_telemetry_values(_TELEMETRY.unpack_from(payload, offset)))
+            offset += _TELEMETRY.size
+        return BinaryFrame(
+            frame_type="TELEMETRY_BATCH",
+            frame_sequence=frame_sequence,
+            values={"sample_count": sample_count, "samples": samples},
         )
 
     if frame_type == LINK_DIAGNOSTICS_TYPE:

@@ -740,6 +740,9 @@ class RuntimeApp(tk.Tk):
             self._track_pc_ascii_frame(values)
             if frame_type == "TELEMETRY":
                 self._handle_sample(values)
+            elif frame_type == "TELEMETRY_BATCH":
+                for sample in values.get("samples", []):
+                    self._handle_sample(dict(sample))
             elif frame_type == "LINK_DIAGNOSTICS":
                 self._handle_link_diagnostics(values)
             return

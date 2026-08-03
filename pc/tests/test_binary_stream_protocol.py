@@ -6,6 +6,7 @@ import unittest
 from pc.binary_stream_protocol import (
     LINK_DIAGNOSTICS_TYPE,
     TELEMETRY_TYPE,
+    TELEMETRY_BATCH_TYPE,
     BinaryFrame,
     MixedStreamParser,
     StreamError,
@@ -33,6 +34,20 @@ class BinaryStreamProtocolTests(unittest.TestCase):
         self.assertEqual(binary.values["iq_ma"], 973)
         self.assertEqual(binary.values["id_ma"], -12)
         self.assertEqual(binary.values["mks_last_control_seq"], 500)
+
+    def test_telemetry_batch_round_trip(self):
+        sample_a = struct.pack("<HIhhhBH", 41, 1000, 1500, 1490, 10, 0, 300)
+        sample_b = struct.pack("<HIhhhBH", 42, 1010, 1500, 1492, 9, 0, 301)
+        payload = bytes([2]) + sample_a + sample_b
+        records = MixedStreamParser().feed(
+            encode_test_frame(TELEMETRY_BATCH_TYPE, 9, payload)
+        )
+        frame = records[0][1]
+        assert isinstance(frame, BinaryFrame)
+        self.assertEqual(frame.frame_type, "TELEMETRY_BATCH")
+        self.assertEqual(frame.values["sample_count"], 2)
+        self.assertEqual(frame.values["samples"][0]["seq"], 41)
+        self.assertEqual(frame.values["samples"][1]["iq_ma"], 1492)
 
     def test_multiple_binary_frames_in_one_chunk(self):
         payload = struct.pack("<HIhhhBH", 1, 10, 0, 0, 0, 0, 5)

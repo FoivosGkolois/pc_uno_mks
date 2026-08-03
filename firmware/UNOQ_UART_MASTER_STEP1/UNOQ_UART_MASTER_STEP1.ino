@@ -80,7 +80,12 @@ constexpr int32_t kMaxIqMa = 4000;
 constexpr uint32_t kMinTestDurationMs = 200;
 constexpr uint32_t kMaxTestDurationMs = 60000;
 constexpr size_t kUsbCriticalQueueDepth = 32;
-constexpr size_t kUsbTxBatchCapacity = pc_ascii::kLineCapacity + 1u;
+// PC transport writes are intentionally aggregated. 1024 bytes is the
+// application-side ceiling; normal telemetry bursts target 3/4 of it so the
+// routed Serial path receives substantial writes without using the full buffer.
+constexpr size_t kUsbTxBatchCapacity = 1024u;
+constexpr size_t kUsbTelemetryBurstTargetBytes = 768u;
+constexpr size_t kUsbTelemetryBurstMinSamples = 40u;
 constexpr size_t kTestCaptureMaxSamples = 6000;  // 60 s at 100 Hz
 constexpr uint32_t kTestCaptureZeroWaitMs = 250;
 constexpr size_t kPcCommandQueueDepth = 8;
@@ -199,6 +204,8 @@ bool test_capture_active = false;
 bool test_dump_active = false;
 bool test_capture_overflow = false;
 bool test_capture_finish_pending = false;
+bool test_data_begin_sent = false;
+bool test_data_end_pending = false;
 bool pc_link_diagnostics_pending = false;
 uint32_t test_capture_finish_deadline_ms = 0;
 
@@ -448,31 +455,50 @@ void resetTestCapture() {
   test_capture_count = 0;
   test_dump_index = 0;
   test_capture_active = true;
-  test_dump_active = false;
+  test_dump_active = true;
   test_capture_overflow = false;
   test_capture_finish_pending = false;
+  test_data_begin_sent = false;
+  test_data_end_pending = false;
   test_capture_finish_deadline_ms = 0;
   unlockShared();
 }
 
-void finishTestCapture() {
+void queueTestDataEndEvent() {
+  size_t count = 0;
+  bool overflow = false;
   lockShared();
-  test_capture_active = false;
-  test_capture_finish_pending = false;
-  test_capture_finish_deadline_ms = 0;
-  test_dump_index = 0;
-  test_dump_active = test_capture_count > 0;
-  const size_t count = test_capture_count;
-  const bool overflow = test_capture_overflow;
+  if (!test_data_end_pending) {
+    unlockShared();
+    return;
+  }
+  test_data_end_pending = false;
+  test_dump_active = false;
+  count = test_capture_count;
+  overflow = test_capture_overflow;
   unlockShared();
 
   char detail[96]{};
   snprintf(detail, sizeof(detail), "COUNT_%lu_OVERFLOW_%d",
            static_cast<unsigned long>(count), overflow ? 1 : 0);
-  sendUsbEvent(overflow ? "WARN" : "INFO", "TEST_DATA_BEGIN", detail);
-  if (count == 0) {
-    sendUsbEvent("WARN", "TEST_DATA_END", "COUNT_0");
-  }
+  sendUsbEvent(overflow ? "WARN" : "INFO", "TEST_DATA_END", detail);
+}
+
+void finishTestCapture() {
+  bool no_unsent_samples = false;
+  lockShared();
+  test_capture_active = false;
+  test_capture_finish_pending = false;
+  test_capture_finish_deadline_ms = 0;
+  test_data_end_pending = true;
+  no_unsent_samples = test_dump_index >= test_capture_count;
+  test_dump_active = !no_unsent_samples;
+  unlockShared();
+
+  // Most of the trace has already streamed during the test. If no tail remains,
+  // close the transfer immediately; otherwise the USB service sends the final
+  // partial burst and then emits TEST_DATA_END.
+  if (no_unsent_samples) queueTestDataEndEvent();
 }
 
 
@@ -516,48 +542,105 @@ bool appendTestCapture(const TestCaptureSample& sample) {
   return true;
 }
 
-bool encodeTelemetryFrame(const TestCaptureSample& sample) {
-  uint8_t payload[pc_binary::kTelemetryPayloadSize]{};
-  Encoder encoder(payload, sizeof(payload));
-  encoder.putU16(sample.mks_sequence);
-  encoder.putU32(sample.timestamp_ms);
-  encoder.putI16(sample.target_ma);
-  encoder.putI16(sample.iq_ma);
-  encoder.putI16(sample.id_ma);
-  encoder.putU8(sample.fault);
-  encoder.putU16(sample.last_control_sequence);
-  const uint16_t frame_sequence = nextPcAsciiSequence();
-  const size_t length = pc_binary::encodeFrame(
-      pc_binary::FrameType::TELEMETRY, frame_sequence, payload,
-      static_cast<uint8_t>(encoder.size()), usb_tx_state.bytes,
-      sizeof(usb_tx_state.bytes));
-  if (length == 0) return false;
-  usb_tx_state.length = static_cast<uint16_t>(length);
-  usb_tx_state.offset = 0;
-  usb_tx_state.protocol_frame = true;
-  ++usb_ascii_frames_produced;
-  return true;
-}
+bool encodeTelemetryBurst() {
+  size_t capture_count = 0;
+  size_t dump_index = 0;
+  bool capture_active = false;
+  bool begin_sent = false;
+  bool end_pending = false;
 
-bool appendTestDumpFrame() {
-  if (!test_dump_active || test_dump_index >= test_capture_count) return false;
-  const TestCaptureSample sample = test_capture_buffer[test_dump_index];
-  if (!encodeTelemetryFrame(sample)) {
-    ++usb_ascii_frames_dropped;
+  lockShared();
+  capture_count = test_capture_count;
+  dump_index = test_dump_index;
+  capture_active = test_capture_active;
+  begin_sent = test_data_begin_sent;
+  end_pending = test_data_end_pending;
+  unlockShared();
+
+  const size_t available_samples = capture_count - dump_index;
+  if (available_samples == 0) {
+    if (end_pending) queueTestDataEndEvent();
     return false;
   }
-  ++test_dump_index;
-  if (test_dump_index >= test_capture_count) {
-    const size_t total_count = test_capture_count;
-    const bool overflow = test_capture_overflow;
-    lockShared();
-    test_dump_active = false;
-    unlockShared();
-    char detail[96]{};
-    snprintf(detail, sizeof(detail), "COUNT_%lu_OVERFLOW_%d",
-             static_cast<unsigned long>(total_count), overflow ? 1 : 0);
-    sendUsbEvent(overflow ? "WARN" : "INFO", "TEST_DATA_END", detail);
+
+  // While the test is running, wait for a meaningful block. At test end, send
+  // the final partial block immediately. This keeps USB writes large without
+  // delaying the control/UART task or the final plot.
+  if (capture_active && available_samples < kUsbTelemetryBurstMinSamples) {
+    return false;
   }
+
+  if (!begin_sent) {
+    char detail[96]{};
+    snprintf(detail, sizeof(detail), "STREAMING_BLOCKS_TARGET_%lu_BYTES",
+             static_cast<unsigned long>(kUsbTelemetryBurstTargetBytes));
+    sendUsbEvent("INFO", "TEST_DATA_BEGIN", detail);
+    lockShared();
+    test_data_begin_sent = true;
+    unlockShared();
+    return false;
+  }
+
+  size_t write_length = 0;
+  size_t samples_encoded = 0;
+  uint8_t frame_bytes[pc_binary::kMaxWireFrameSize]{};
+
+  while (samples_encoded < available_samples) {
+    const size_t remaining_samples = available_samples - samples_encoded;
+    const uint8_t batch_count = static_cast<uint8_t>(
+        remaining_samples < pc_binary::kTelemetryBatchMaxSamples
+            ? remaining_samples
+            : pc_binary::kTelemetryBatchMaxSamples);
+
+    uint8_t payload[pc_binary::kTelemetryBatchPayloadSize]{};
+    Encoder encoder(payload, sizeof(payload));
+    encoder.putU8(batch_count);
+    for (uint8_t index = 0; index < batch_count; ++index) {
+      const TestCaptureSample& sample =
+          test_capture_buffer[dump_index + samples_encoded + index];
+      encoder.putU16(sample.mks_sequence);
+      encoder.putU32(sample.timestamp_ms);
+      encoder.putI16(sample.target_ma);
+      encoder.putI16(sample.iq_ma);
+      encoder.putI16(sample.id_ma);
+      encoder.putU8(sample.fault);
+      encoder.putU16(sample.last_control_sequence);
+    }
+    if (!encoder.ok()) return false;
+
+    const uint16_t frame_sequence = nextPcAsciiSequence();
+    const size_t frame_length = pc_binary::encodeFrame(
+        pc_binary::FrameType::TELEMETRY_BATCH, frame_sequence, payload,
+        static_cast<uint8_t>(encoder.size()), frame_bytes, sizeof(frame_bytes));
+    if (frame_length == 0) return false;
+
+    if (write_length > 0 &&
+        write_length + frame_length > kUsbTelemetryBurstTargetBytes) {
+      break;
+    }
+    if (write_length + frame_length > sizeof(usb_tx_state.bytes)) break;
+
+    memcpy(usb_tx_state.bytes + write_length, frame_bytes, frame_length);
+    write_length += frame_length;
+    samples_encoded += batch_count;
+    ++usb_ascii_frames_produced;
+  }
+
+  if (write_length == 0 || samples_encoded == 0) return false;
+
+  usb_tx_state.length = static_cast<uint16_t>(write_length);
+  usb_tx_state.offset = 0;
+  usb_tx_state.protocol_frame = true;
+
+  bool finished_all = false;
+  lockShared();
+  test_dump_index += samples_encoded;
+  finished_all = !test_capture_active && test_dump_index >= test_capture_count;
+  if (finished_all) test_dump_active = false;
+  unlockShared();
+
+  // TEST_DATA_END must be queued only after the final binary burst has been
+  // accepted by Serial.write(). serviceUsbOutput() handles that transition.
   return true;
 }
 
@@ -619,9 +702,10 @@ bool loadNextUsbRecord() {
     return true;
   }
 
-  // Full-resolution data is sent as one compact CRC-protected frame per pass.
-  // This prevents a large USB write from hiding later commands.
-  if (appendTestDumpFrame()) return true;
+  // Full-resolution data is streamed during the test. Existing four-sample CRC
+  // frames are aggregated into one ~768-byte Serial.write() burst, preserving
+  // protocol compatibility while removing the small-write bottleneck.
+  if (encodeTelemetryBurst()) return true;
 
   // Diagnostics are latest-value/event based, never an accumulating queue.
   return encodeLinkDiagnosticsFrame();
@@ -638,7 +722,17 @@ void serviceUsbOutput() {
   usb_tx_state.offset = static_cast<uint16_t>(usb_tx_state.offset + written);
   if (usb_tx_state.offset < usb_tx_state.length) return;
   if (usb_tx_state.protocol_frame) ++usb_ascii_frames_sent;
+  const bool completed_protocol_burst = usb_tx_state.protocol_frame;
   usb_tx_state = UsbTxState{};
+
+  if (completed_protocol_burst) {
+    bool close_trace = false;
+    lockShared();
+    close_trace = test_data_end_pending && !test_capture_active &&
+                  test_dump_index >= test_capture_count;
+    unlockShared();
+    if (close_trace) queueTestDataEndEvent();
+  }
 }
 
 bool enqueuePcCommand(const UsbCommand& command) {
@@ -937,6 +1031,8 @@ void clearGatewaySession() {
   test_dump_active = false;
   test_capture_overflow = false;
   test_capture_finish_pending = false;
+  test_data_begin_sent = false;
+  test_data_end_pending = false;
   test_capture_finish_deadline_ms = 0;
   unlockShared();
 
@@ -1187,7 +1283,7 @@ void handleControlCommand(const UsbCommand& cmd) {
     iq_limit_ma = cmd.iq_limit_ma;
     slew_ma_s = cmd.slew_ma_s;
     lockShared();
-    const bool previous_dump_active = test_dump_active;
+    const bool previous_dump_active = test_dump_active || test_data_end_pending;
     unlockShared();
     if (previous_dump_active) {
       sendUsbNack(cmd.id, cmd.name, "PREVIOUS_TEST_DATA_PENDING");

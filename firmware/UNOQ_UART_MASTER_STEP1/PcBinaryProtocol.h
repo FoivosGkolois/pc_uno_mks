@@ -25,11 +25,15 @@ constexpr size_t kMaxEncodedFrameSize =
 constexpr size_t kMaxWireFrameSize = 2u + kMaxEncodedFrameSize + 1u;
 
 constexpr uint8_t kTelemetryPayloadSize = 15;
+constexpr uint8_t kTelemetryBatchMaxSamples = 4;
+constexpr uint8_t kTelemetryBatchPayloadSize =
+    1u + kTelemetryBatchMaxSamples * kTelemetryPayloadSize;
 constexpr uint8_t kLinkDiagnosticsPayloadSize = 50;
 
 enum class FrameType : uint8_t {
   TELEMETRY = 1,
   LINK_DIAGNOSTICS = 2,
+  TELEMETRY_BATCH = 3,
 };
 
 inline uint16_t clampU16(uint32_t value) {

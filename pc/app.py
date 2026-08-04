@@ -613,22 +613,15 @@ class RuntimeApp(tk.Tk):
             messagebox.showerror("Cannot start test", str(exc))
 
     def _after_test_request(self, ok: bool, values: dict[str, object]):
-        if ok:
-            self.client.start_effort_profile(
-                effort=self.cfg.effort,
-                hold_s=self.cfg.test_duration_s,
-                iq_limit_a=self.cfg.iq_limit_a,
-                slew_a_s=self.cfg.current_slew_a_s,
-            )
-            self.status_var.set("TEST ACCEPTED — PC PROFILE RUNNING")
-        else:
-            self.status_var.set(f"TEST FAILED: {values.get('reason')}")
+        self.status_var.set(
+            "TEST ACCEPTED — WAITING FOR START EVENT" if ok
+            else f"TEST FAILED: {values.get('reason')}"
+        )
 
     def abort_test(self):
         if not self.enabled:
             return
         try:
-            self.client.abort_effort_profile()
             self._send(
                 "ABORT_TEST",
                 on_ack=lambda ok, values: self.status_var.set(

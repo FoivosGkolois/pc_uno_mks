@@ -44,12 +44,11 @@ class FirmwareInvariantTests(unittest.TestCase):
         self.assertIn("crc16CcittFalse", HEADER)
         self.assertIn("No raw C/C++ structs", HEADER)
 
-    def test_pc_owns_profile_and_gateway_owns_latest_effort_mailbox(self):
-        self.assertIn("latest_effort_milli", UNO)
-        self.assertIn("pc_binary::InputReceiver", UNO)
-        self.assertNotIn("TimedTestController timed_test", UNO)
+    def test_gateway_owns_effort_and_slew(self):
+        self.assertIn("requested_effort_milli", UNO)
+        self.assertIn("slew_ma_s", UNO)
         self.assertIn("MessageType::CONTROL_CMD", UNO)
-        self.assertIn("effort_milli", MKS)
+        self.assertNotIn('SET_EFFORT', MKS)
 
     def test_both_watchdogs_exist(self):
         self.assertIn("kPcTimeoutMs", UNO)
@@ -104,7 +103,7 @@ class FirmwareInvariantTests(unittest.TestCase):
         self.assertNotIn("last_diagnostics_ms", communication)
         self.assertNotIn("sendLinkDiagnostics", communication)
         self.assertIn("case MessageType::LINK_DIAGNOSTICS_REQ", MKS)
-        self.assertIn("kProtocolVersion = 3", HEADER)
+        self.assertIn("kProtocolVersion = 2", HEADER)
 
     def test_usb_transport_is_compact_event_driven_and_command_first(self):
         self.assertIn('#include "PcBinaryProtocol.h"', UNO)

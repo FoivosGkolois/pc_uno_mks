@@ -21,7 +21,7 @@
     64-byte default UNO Q Zephyr serial ring buffer.
 
   Ownership:
-    - PC owns the effort profile; gateway keeps only the latest validated effort.
+    - Gateway owns effort -> Iq mapping, slew, PC session and safety timeout.
     - MKS owns SimpleFOC, current control, encoder and hardware output.
     - Initialization is event based. No STATUS polling occurs during alignment.
     - Runtime CONTROL_CMD is sent at 100 Hz and doubles as the MKS heartbeat.
@@ -85,7 +85,7 @@ constexpr size_t kUsbCriticalQueueDepth = 32;
 constexpr size_t kUsbTxBatchCapacity = 1024u;
 constexpr size_t kUsbTelemetryBurstTargetBytes = 768u;
 constexpr size_t kUsbTelemetryBurstMinSamples = 40u;
-constexpr size_t kTestCaptureMaxSamples = 512;  // bounded live USB staging, not a full-test dump
+constexpr size_t kTestCaptureMaxSamples = 6000;  // 60 s at 100 Hz
 constexpr uint32_t kTestCaptureZeroWaitMs = 250;
 constexpr size_t kPcCommandQueueDepth = 8;
 constexpr size_t kLinkRxByteBudget = 256;
@@ -160,8 +160,8 @@ struct __attribute__((packed)) TestCaptureSample {
 };
 
 static_assert(sizeof(TestCaptureSample) == 19, "Unexpected test capture sample size");
-static_assert(kTestCaptureMaxSamples * sizeof(TestCaptureSample) <= 10000,
-              "Live telemetry staging buffer exceeds the intended 10 kB RAM budget");
+static_assert(kTestCaptureMaxSamples * sizeof(TestCaptureSample) <= 114000,
+              "Test capture buffer exceeds the intended 114 kB RAM budget");
 
 struct MksLinkDiagnostics {
   bool valid = false;
@@ -225,12 +225,10 @@ GatewayMode gateway_mode = GatewayMode::SAFE_IDLE;
 RuntimeState mks_state = RuntimeState::PREINIT;
 FaultCode mks_fault = FaultCode::NONE;
 
-pc_binary::InputReceiver pc_input_receiver;
-volatile int16_t latest_effort_milli = 0;
-volatile uint16_t latest_effort_sequence = 0;
-volatile uint8_t latest_effort_flags = 0;
-volatile bool pc_test_active = false;
+gateway_runtime::TimedTestController timed_test;
+int64_t applied_iq_internal_ua = 0;
 int32_t iq_limit_ma = 1000;
+int32_t slew_ma_s = 300;
 int32_t command_sign = 1;
 uint32_t configured_telemetry_ms = 50;
 uint32_t last_control_us = 0;
@@ -238,6 +236,7 @@ uint32_t next_control_us = 0;
 uint32_t last_control_frame_us = 0;
 uint32_t last_mks_packet_ms = 0;
 bool mks_packet_seen = false;
+bool test_start_event_pending = false;
 
 uint32_t link_tx_errors = 0;
 uint32_t transaction_timeouts = 0;
@@ -635,18 +634,7 @@ bool encodeTelemetryBurst() {
   bool finished_all = false;
   lockShared();
   test_dump_index += samples_encoded;
-  // The encoded bytes are already copied into usb_tx_state. Compact the
-  // staging buffer immediately so sent samples never accumulate for the full test.
-  if (test_dump_index > 0) {
-    const size_t remaining = test_capture_count - test_dump_index;
-    if (remaining > 0) {
-      memmove(test_capture_buffer, test_capture_buffer + test_dump_index,
-              remaining * sizeof(TestCaptureSample));
-    }
-    test_capture_count = remaining;
-    test_dump_index = 0;
-  }
-  finished_all = !test_capture_active && test_capture_count == 0;
+  finished_all = !test_capture_active && test_dump_index >= test_capture_count;
   if (finished_all) test_dump_active = false;
   unlockShared();
 
@@ -735,7 +723,6 @@ void serviceUsbOutput() {
   if (usb_tx_state.protocol_frame) ++usb_ascii_frames_sent;
   const bool completed_protocol_burst = usb_tx_state.protocol_frame;
   usb_tx_state = UsbTxState{};
-  pc_input_receiver.reset();
 
   if (completed_protocol_burst) {
     bool close_trace = false;
@@ -838,7 +825,7 @@ void printGatewayHello() {
   char line[300]{};
   snprintf(line, sizeof(line),
            "HELLO,firmware=GATEWAY_DETERMINISTIC_V3,board=%s,pc=USB_SERIAL,"
-           "link=%s,baud=%lu,protocol=COBS_CRC16_BINARY_V3,"
+           "link=%s,baud=%lu,protocol=COBS_CRC16_BINARY_V2,"
            "pc_protocol=ASCII_LINE_V1,max_wire_frame=%lu",
            kGatewayBoardName, kGatewayLinkName,
            static_cast<unsigned long>(kLinkBaud),
@@ -848,7 +835,7 @@ void printGatewayHello() {
 
 void printGatewayStatus() {
   const uint32_t keepalive_ms = readSharedPcKeepalive();
-  const int32_t applied_ma = static_cast<int32_t>((static_cast<int64_t>(latest_effort_milli) * iq_limit_ma) / 1000LL);
+  const int32_t applied_ma = gateway_runtime::roundUaToMa(applied_iq_internal_ua);
   char line[pc_ascii::kLineCapacity]{};
   snprintf(line, sizeof(line),
            "GATEWAY_STATUS,state=%s,mks_state=%s,initialized=%d,motor_enabled=%d,"
@@ -856,8 +843,8 @@ void printGatewayStatus() {
            "pc_age_ms=%lu,pending=%d,init_started=%d",
            gatewayModeName(gateway_mode), stateName(mks_state),
            mks_initialized ? 1 : 0, mks_enabled ? 1 : 0, faultName(mks_fault),
-           pc_test_active ? 1 : 0,
-           pc_test_active ? "PC_PROFILE" : "IDLE",
+           timed_test.active() ? 1 : 0,
+           gateway_runtime::phaseName(timed_test.phase()),
            static_cast<long>(applied_ma),
            static_cast<unsigned long>(modeSendsControl(gateway_mode)
                ? millis() - keepalive_ms : 0),
@@ -923,10 +910,9 @@ void resetTestAndTarget() {
   const bool capture_was_active = test_capture_active;
   unlockShared();
   if (capture_was_active) finishTestCapture();
-  latest_effort_milli = 0;
-  latest_effort_sequence = 0;
-  latest_effort_flags = 0;
-  pc_test_active = false;
+  timed_test.reset();
+  test_start_event_pending = false;
+  applied_iq_internal_ua = 0;
   last_control_us = micros();
   next_control_us = last_control_us;
   last_control_frame_us = 0;
@@ -974,7 +960,6 @@ void clearGatewaySession() {
   latest_mks_link_diagnostics = MksLinkDiagnostics{};
   pc_link_diagnostics_pending = false;
   usb_tx_state = UsbTxState{};
-  pc_input_receiver.reset();
 
   lockShared();
   usb_critical_head = 0;
@@ -1096,7 +1081,7 @@ void abortPendingForStop() {
 
 void requestPriorityStop(uint32_t pc_id, const char* pc_name) {
   abortPendingForStop();
-  const bool test_was_active = pc_test_active;
+  const bool test_was_active = timed_test.active();
   resetTestAndTarget();
   gateway_mode = GatewayMode::STOPPING;
   priority_stop = PriorityStop{};
@@ -1183,6 +1168,7 @@ void handleControlCommand(const UsbCommand& cmd) {
       return;
     }
     iq_limit_ma = cmd.iq_limit_ma;
+    slew_ma_s = cmd.slew_ma_s;
     command_sign = cmd.command_sign;
     configured_telemetry_ms = cmd.telemetry_ms;
     resetTestAndTarget();
@@ -1202,10 +1188,21 @@ void handleControlCommand(const UsbCommand& cmd) {
       sendUsbNack(cmd.id, cmd.name, "ENABLE_FIRST");
       return;
     }
-    if (pc_test_active) {
+    if (timed_test.active()) {
       sendUsbNack(cmd.id, cmd.name, "TEST_ALREADY_ACTIVE");
       return;
     }
+    if (cmd.effort_milli < -1000 || cmd.effort_milli > 1000) {
+      sendUsbNack(cmd.id, cmd.name, "EFFORT_RANGE");
+      return;
+    }
+    if (cmd.duration_ms < kMinTestDurationMs ||
+        cmd.duration_ms > kMaxTestDurationMs) {
+      sendUsbNack(cmd.id, cmd.name, "DURATION_RANGE");
+      return;
+    }
+    iq_limit_ma = cmd.iq_limit_ma;
+    slew_ma_s = cmd.slew_ma_s;
     lockShared();
     const bool previous_dump_active = test_dump_active || test_data_end_pending;
     unlockShared();
@@ -1214,11 +1211,10 @@ void handleControlCommand(const UsbCommand& cmd) {
       return;
     }
     resetTestCapture();
-    pc_test_active = true;
-    latest_effort_milli = 0;
-    latest_effort_flags = 0;
+    timed_test.start(cmd.effort_milli, cmd.duration_ms, millis());
+    test_start_event_pending = true;
     updateSharedPcKeepalive();
-    sendUsbAck(cmd.id, cmd.name, "PC_PROFILE_ARMED");
+    sendUsbAck(cmd.id, cmd.name, "TEST_ACCEPTED");
     return;
   }
 
@@ -1228,7 +1224,11 @@ void handleControlCommand(const UsbCommand& cmd) {
       sendUsbNack(cmd.id, cmd.name, "ENABLE_FIRST");
       return;
     }
-    sendUsbAck(cmd.id, cmd.name, pc_test_active ? "PC_RAMP_DOWN_ACTIVE" : "ALREADY_ZERO");
+    const bool active = timed_test.abort(millis());
+    if (active) test_start_event_pending = false;
+    updateSharedPcKeepalive();
+    sendUsbAck(cmd.id, cmd.name, active ? "RAMPING_TO_ZERO" : "ALREADY_ZERO");
+    if (active) sendUsbEvent("WARN", "TEST_RAMP_DOWN_STARTED", "USER_ABORT");
     return;
   }
 
@@ -1272,44 +1272,14 @@ void handleUsbCommand(char* original_line) {
   }
 }
 
-void handlePcEffortFrame(const pc_binary::EffortCommand& command) {
-  latest_effort_milli = command.effort_milli;
-  latest_effort_sequence = command.sequence;
-  latest_effort_flags = command.flags;
-  updateSharedPcKeepalive();
-
-  if ((command.flags & pc_binary::kEffortFlagStart) != 0 && pc_test_active) {
-    sendUsbEvent("INFO", "TEST_STARTED", "PC_PROFILE_BINARY_100HZ");
-  }
-  if ((command.flags & pc_binary::kEffortFlagEnd) != 0 && pc_test_active) {
-    pc_test_active = false;
-    latest_effort_milli = 0;
-    const bool aborted = (command.flags & pc_binary::kEffortFlagAbort) != 0;
-    sendUsbEvent(aborted ? "WARN" : "INFO",
-                 aborted ? "TEST_ABORTED" : "TEST_COMPLETE", "TARGET_ZERO");
-    requestTestCaptureFinish();
-  }
-}
-
 void pollUsb() {
   size_t budget = kUsbRxByteBudget;
   while (budget-- > 0 && Serial.available() > 0) {
     const int value = Serial.read();
     if (value < 0) break;
-    uint8_t ascii_value = 0;
-    pc_binary::EffortCommand effort;
-    const pc_binary::InputReceiver::Result input_result =
-        pc_input_receiver.feed(static_cast<uint8_t>(value), ascii_value, effort);
-    if (input_result == pc_binary::InputReceiver::Result::EFFORT) {
-      handlePcEffortFrame(effort);
-      continue;
-    }
-    if (input_result == pc_binary::InputReceiver::Result::ERROR) {
-      continue;
-    }
-    if (input_result != pc_binary::InputReceiver::Result::ASCII_BYTE) continue;
     char* completed = nullptr;
-    const pc_ascii::FeedResult result = usb_receiver.feed(ascii_value, completed);
+    const pc_ascii::FeedResult result = usb_receiver.feed(
+        static_cast<uint8_t>(value), completed);
     if (result == pc_ascii::FeedResult::LINE) handleUsbCommand(completed);
     else if (result == pc_ascii::FeedResult::OVERFLOW) {
       sendUsbNack(0, "UNKNOWN", "USB_LINE_OVERFLOW");
@@ -1742,6 +1712,27 @@ void serviceMksLinkTimeout() {
   }
 }
 
+void emitTestEvent(gateway_runtime::TestEvent event) {
+  switch (event) {
+    case gateway_runtime::TestEvent::HOLD_STARTED:
+      sendUsbEvent("INFO", "TEST_HOLD_STARTED", "TARGET_REACHED");
+      break;
+    case gateway_runtime::TestEvent::RAMP_DOWN_STARTED:
+      sendUsbEvent("INFO", "TEST_RAMP_DOWN_STARTED", "HOLD_COMPLETE");
+      break;
+    case gateway_runtime::TestEvent::COMPLETE:
+      sendUsbEvent("INFO", "TEST_COMPLETE", "TARGET_ZERO");
+      requestTestCaptureFinish();
+      break;
+    case gateway_runtime::TestEvent::ABORTED:
+      sendUsbEvent("WARN", "TEST_ABORTED", "TARGET_ZERO");
+      requestTestCaptureFinish();
+      break;
+    case gateway_runtime::TestEvent::NONE:
+      break;
+  }
+}
+
 void serviceControlStream() {
   if (!modeSendsControl(gateway_mode)) return;
   const uint32_t now_us = micros();
@@ -1751,28 +1742,65 @@ void serviceControlStream() {
   const uint32_t lateness_us = static_cast<uint32_t>(now_us - next_control_us);
   if (lateness_us >= kControlPeriodUs) ++control_frames_late;
   next_control_us += kControlPeriodUs;
-  if (lateness_us > 5u * kControlPeriodUs) next_control_us = now_us + kControlPeriodUs;
+  if (lateness_us > 5u * kControlPeriodUs) {
+    next_control_us = now_us + kControlPeriodUs;
+  }
+
   if (last_control_frame_us != 0) {
     const uint32_t gap_us = static_cast<uint32_t>(now_us - last_control_frame_us);
     if (gap_us > max_control_gap_us) max_control_gap_us = gap_us;
   }
   last_control_frame_us = now_us;
 
-  int16_t effort_milli = 0;
-  if (gateway_mode == GatewayMode::ENABLED) effort_milli = latest_effort_milli;
-  if (effort_milli < -1000) effort_milli = -1000;
-  if (effort_milli > 1000) effort_milli = 1000;
+  const uint32_t dt_us = last_control_us == 0
+      ? kControlPeriodUs
+      : static_cast<uint32_t>(now_us - last_control_us);
+  last_control_us = now_us;
+
+  int32_t requested_effort_milli = 0;
+  if (gateway_mode == GatewayMode::ENABLED) {
+    requested_effort_milli = timed_test.requestedEffortMilli();
+  }
+  const int64_t desired_user_ua =
+      static_cast<int64_t>(requested_effort_milli) *
+      static_cast<int64_t>(iq_limit_ma);
+  const int64_t desired_internal_ua = command_sign * desired_user_ua;
+  applied_iq_internal_ua = gateway_runtime::slewTowardUa(
+      applied_iq_internal_ua, desired_internal_ua, slew_ma_s, dt_us);
+  const int64_t absolute_limit_ua = static_cast<int64_t>(abs(iq_limit_ma)) * 1000LL;
+  if (applied_iq_internal_ua > absolute_limit_ua) {
+    applied_iq_internal_ua = absolute_limit_ua;
+  } else if (applied_iq_internal_ua < -absolute_limit_ua) {
+    applied_iq_internal_ua = -absolute_limit_ua;
+  }
 
   uint8_t payload[binary_link::kControlPayloadSize]{};
   Encoder encoder(payload, sizeof(payload));
-  encoder.putI16(effort_milli);
-  encoder.putU16(latest_effort_sequence);
+  const int32_t target_ma = gateway_runtime::roundUaToMa(applied_iq_internal_ua);
+  encoder.putI16(static_cast<int16_t>(constrain(
+      target_ma, static_cast<int32_t>(-32768), static_cast<int32_t>(32767))));
+  encoder.putU16(0);
   ++control_sequence;
   if (control_sequence == 0) ++control_sequence;
   if (sendBinary(MessageType::CONTROL_CMD, control_sequence, payload,
                  static_cast<uint8_t>(encoder.size()),
                  binary_link::kControlFlagActive)) {
     ++control_frames_sent;
+    if (gateway_mode == GatewayMode::ENABLED && timed_test.active()) {
+      if (test_start_event_pending) {
+        test_start_event_pending = false;
+        char detail[160]{};
+        snprintf(detail, sizeof(detail),
+                 "EFFORT_MILLI_%ld_HOLD_MS_%lu_IQ_LIMIT_MA_%ld_SLEW_MA_S_%ld",
+                 static_cast<long>(timed_test.effortMilli()),
+                 static_cast<unsigned long>(timed_test.holdMs()),
+                 static_cast<long>(iq_limit_ma),
+                 static_cast<long>(slew_ma_s));
+        sendUsbEvent("INFO", "TEST_STARTED", detail);
+      }
+      emitTestEvent(timed_test.update(
+          millis(), applied_iq_internal_ua, desired_internal_ua));
+    }
   }
 }
 

@@ -10,12 +10,6 @@ MAX_ENCODED_FRAME = 128
 TELEMETRY_TYPE = 1
 LINK_DIAGNOSTICS_TYPE = 2
 TELEMETRY_BATCH_TYPE = 3
-EFFORT_COMMAND_TYPE = 16
-
-EFFORT_FLAG_START = 0x01
-EFFORT_FLAG_END = 0x02
-EFFORT_FLAG_ABORT = 0x04
-_EFFORT_COMMAND = struct.Struct("<hB")
 
 _TELEMETRY = struct.Struct("<HIhhhiBH")
 _TELEMETRY_BATCH_MAX_SAMPLES = 4
@@ -117,14 +111,6 @@ def _telemetry_values(values: tuple[int, ...]) -> dict[str, int | str]:
         "fault": FAULT_NAMES.get(fault_code, f"UNKNOWN_{fault_code}"),
         "mks_last_control_seq": last_control_seq,
     }
-
-
-def encode_effort_command(frame_sequence: int, effort_milli: int, flags: int = 0) -> bytes:
-    if not -1000 <= effort_milli <= 1000:
-        raise ValueError("effort_milli out of range")
-    payload = _EFFORT_COMMAND.pack(effort_milli, flags & 0xFF)
-    return encode_test_frame(EFFORT_COMMAND_TYPE, frame_sequence, payload)
-
 
 def decode_binary_frame(encoded: bytes) -> BinaryFrame:
     raw = cobs_decode(encoded)

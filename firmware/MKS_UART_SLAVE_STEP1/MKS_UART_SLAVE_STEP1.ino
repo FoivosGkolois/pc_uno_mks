@@ -14,7 +14,7 @@
 
   Ownership:
     - MKS owns SimpleFOC, PWM, AS5600 and current sensing.
-    - UNO gateway forwards normalized effort commands at 100 Hz.
+    - UNO gateway sends bounded current commands at 100 Hz.
     - The fast FOC task never writes UART.
     - The communication task is the sole UART TX owner after runtime starts.
 
@@ -1010,18 +1010,15 @@ void handlePacket(const Packet& packet) {
     }
 
     case MessageType::CONTROL_CMD: {
-      int16_t effort_milli = 0;
-      uint16_t pc_effort_sequence = 0;
-      if (!d.getI16(effort_milli) || !d.getU16(pc_effort_sequence) || !d.finished()) break;
+      int16_t target_ma = 0;
+      uint16_t reserved = 0;
+      if (!d.getI16(target_ma) || !d.getU16(reserved) || !d.finished()) break;
       if (!runtime_started || !motor_enabled ||
           (packet.flags & binary_link::kControlFlagActive) == 0) break;
-      const int32_t bounded_effort = constrain(static_cast<int32_t>(effort_milli), -1000, 1000);
-      const int32_t target_ma = static_cast<int32_t>(
-          (static_cast<int64_t>(bounded_effort) * static_cast<int64_t>(iq_limit_ma)) / 1000LL);
-      const int32_t bounded_target = constrain(command_sign * target_ma,
-                                               -limits::ABS_CURRENT_MA,
-                                               limits::ABS_CURRENT_MA);
-      xQueueOverwrite(target_queue, &bounded_target);
+      const int32_t bounded = constrain(static_cast<int32_t>(target_ma),
+                                        -limits::ABS_CURRENT_MA,
+                                        limits::ABS_CURRENT_MA);
+      xQueueOverwrite(target_queue, &bounded);
       last_control_sequence_received = packet.sequence;
       ++control_frames_received;
       break;
@@ -1061,7 +1058,7 @@ void setup() {
                    limits::LINK_RX_PIN, limits::LINK_TX_PIN);
   effective_pi = init_cfg.pi;
   delay(250);
-  Serial.println("MKS_GUI_RUNTIME_V3_READY,motor=DISABLED,link=COBS_CRC16_BINARY_V3");
+  Serial.println("MKS_GUI_RUNTIME_V2_READY,motor=DISABLED,link=COBS_CRC16_BINARY_V2");
 }
 
 void loop() {

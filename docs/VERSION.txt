@@ -1,6 +1,6 @@
 UNOQ_MKS_GUI_RUNTIME_V3_DETERMINISTIC
-Version: 3.0.1
-Baseline: UNOQ_MKS_GUI_RUNTIME_V2_BINARY_LINK_FULL(1).zip
-Reference only: V10_MKS_TOOL(9).zip for ramp/hold/ramp-down behavior
-Architecture: PC ASCII / deterministic UNO Q link task / COBS+CRC16 UART / MKS SimpleFOC
-Generated: 2026-08-02
+Version: 3.0.2
+Internal UNO-MKS protocol: 3
+Patch: 17 — protocol simplification step 1
+Source baseline: pc_uno_mks(7).zip / Git f3e26c5
+Generated: 2026-08-04

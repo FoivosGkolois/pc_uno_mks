@@ -1,0 +1,22 @@
+PATCH 17 — PROTOCOL SIMPLIFICATION STEP 1
+========================================
+
+Baseline:
+- pc_uno_mks(7).zip
+- Git HEAD: f3e26c5 (add gitignore)
+
+Changes:
+1. STATUS_REQ / STATUS removed from GUI, UNO Q, MKS, protocol headers and tests.
+2. HELLO_RESP now carries the compact MKS state snapshot needed after reconnect.
+3. Internal UNO↔MKS protocol version advanced from 2 to 3.
+4. Periodic 1 Hz LINK_DIAGNOSTICS transmission removed from MKS.
+5. UNO Q requests exactly one LINK_DIAGNOSTICS frame when a normal or aborted test trace closes.
+6. Boot-time verbose GATEWAY_LINK / GATEWAY_QUEUES ASCII dumps removed.
+
+Unchanged:
+- CONTROL_CMD at 100 Hz.
+- Telemetry payload and rate.
+- FOC/current control.
+- PI/LPF, ramps and test timing.
+- STOP priority, watchdogs and motor-disabled defaults.
+- RECEIPT_ACK reliability flow; this belongs to simplification step 2.

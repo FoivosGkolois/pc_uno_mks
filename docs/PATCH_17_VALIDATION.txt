@@ -1,0 +1,32 @@
+PATCH 17 VALIDATION
+===================
+
+Automated checks executed in the Linux host environment:
+
+1. Python unit/host test suite
+   Command: python3 -m unittest discover -s pc/tests -v
+   Result: 85/85 PASS
+
+2. Strict MKS host compile
+   Result: PASS (included in test_mks_host_compile)
+
+3. UNO Q and UNO R4 gateway host compile
+   Result: PASS (included in test_unoq_host_compile)
+
+4. Shared protocol header identity
+   Result: PASS
+
+5. Python static/safety checks
+   Result: all checks PASS when the default effort is 0.0.
+   The supplied personal config remains untouched with effort=1.0, so running
+   02_RUN_TESTS.bat on that config will still report the known safe-default
+   setting failure until the user changes the saved effort to 0.0.
+
+Hardware checks still required:
+- MKS and UNO Q both accept internal protocol version 3.
+- Connect completes without a STATUS command or timeout.
+- Reconnect correctly reports initialized/fault state through HELLO_RESP.
+- One LINK_DIAGNOSTICS record appears after a normal test.
+- One LINK_DIAGNOSTICS record appears after ABORT_TEST.
+- No periodic LINK_DIAGNOSTICS records appear while idle or during the test.
+- 100 Hz CONTROL_CMD timing and motor behavior remain unchanged.

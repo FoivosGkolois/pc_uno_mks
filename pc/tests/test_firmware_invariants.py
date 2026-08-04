@@ -88,9 +88,30 @@ class FirmwareInvariantTests(unittest.TestCase):
         self.assertIn("MOTOR_INIT_FOC", progress)
         self.assertIn("INIT_COMPLETE_MOTOR_DISABLED", progress)
 
-    def test_gateway_status_lines_fit_ascii_transport(self):
+    def test_gateway_state_snapshot_fits_ascii_transport(self):
         self.assertIn("char line[pc_ascii::kLineCapacity]", UNO)
-        self.assertIn("GATEWAY_LINK", UNO)
+        self.assertIn("GATEWAY_STATUS", UNO)
+        self.assertNotIn("GATEWAY_LINK,good=", UNO)
+
+    def test_status_transaction_is_removed_and_diagnostics_are_end_of_test_only(self):
+        self.assertNotIn("STATUS_REQ", HEADER)
+        self.assertNotIn("MessageType::STATUS", UNO)
+        self.assertNotIn("MessageType::STATUS", MKS)
+        self.assertIn("LINK_DIAGNOSTICS_REQ", HEADER)
+        self.assertIn("requestLinkDiagnosticsAtTestEnd();", body(UNO, "finishTestCapture"))
+        communication = body(MKS, "communicationTask")
+        self.assertNotIn("last_diagnostics_ms", communication)
+        self.assertNotIn("sendLinkDiagnostics", communication)
+        self.assertIn("case MessageType::LINK_DIAGNOSTICS_REQ", MKS)
+
+    def test_hello_snapshot_replaces_removed_status_transaction(self):
+        self.assertIn("kProtocolVersion = 3", HEADER)
+        self.assertIn("kHelloPayloadSize = 8", HEADER)
+        self.assertIn("e.putU8(static_cast<uint8_t>(runtime_state))", MKS)
+        hello = body(UNO, "handleHello")
+        self.assertIn("mks_initialized = initialized != 0", hello)
+        self.assertIn("mks_fault = static_cast<FaultCode>(fault_raw)", hello)
+        self.assertIn("printGatewayStatus();", hello)
 
     def test_usb_transport_is_compact_event_driven_and_command_first(self):
         self.assertIn('#include "PcBinaryProtocol.h"', UNO)

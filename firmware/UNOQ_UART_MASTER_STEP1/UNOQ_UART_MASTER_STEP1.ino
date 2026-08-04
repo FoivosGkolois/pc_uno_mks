@@ -397,7 +397,6 @@ const char* requestName(MessageType type) {
     case MessageType::ENABLE_REQ: return "ENABLE";
     case MessageType::STOP_REQ: return "STOP";
     case MessageType::RESET_FAULT_REQ: return "RESET_FAULT";
-    case MessageType::STATUS_REQ: return "STATUS";
     default: return "INTERNAL";
   }
 }
@@ -448,6 +447,7 @@ uint16_t nextPcAsciiSequence() {
 }
 
 void sendUsbEvent(const char* level, const char* name, const char* detail);
+void requestLinkDiagnosticsAtTestEnd();
 
 void resetTestCapture() {
   lockShared();
@@ -493,6 +493,8 @@ void finishTestCapture() {
   no_unsent_samples = test_dump_index >= test_capture_count;
   test_dump_active = !no_unsent_samples;
   unlockShared();
+
+  requestLinkDiagnosticsAtTestEnd();
 
   // Most of the trace has already streamed during the test. If no tail remains,
   // close the transfer immediately; otherwise the USB service sends the final
@@ -853,53 +855,6 @@ void printGatewayStatus() {
   enqueueUsb(line, true);
 }
 
-void printGatewayLinkDiagnostics() {
-  const binary_link::ReceiverStats& stats = link_receiver.stats();
-  lockShared();
-  const size_t critical_count = usb_critical_count;
-  const size_t telemetry_count = pc_link_diagnostics_pending ? 1u : 0u;
-  const size_t command_count = pc_command_count;
-  unlockShared();
-
-  char link_line[pc_ascii::kLineCapacity]{};
-  snprintf(link_line, sizeof(link_line),
-           "GATEWAY_LINK,good=%lu,cobs=%lu,crc=%lu,format=%lu,overflow=%lu,"
-           "tx_errors=%lu,timeouts=%lu,retries=%lu,control_frames=%lu,"
-           "control_late=%lu,max_control_gap_us=%lu,core_rx_buffer=%ld,"
-           "max_wire_frame=%lu",
-           static_cast<unsigned long>(stats.good_frames),
-           static_cast<unsigned long>(stats.cobs_errors),
-           static_cast<unsigned long>(stats.crc_errors),
-           static_cast<unsigned long>(stats.format_errors),
-           static_cast<unsigned long>(stats.overflow_errors),
-           static_cast<unsigned long>(link_tx_errors),
-           static_cast<unsigned long>(transaction_timeouts),
-           static_cast<unsigned long>(transaction_retries),
-           static_cast<unsigned long>(control_frames_sent),
-           static_cast<unsigned long>(control_frames_late),
-           static_cast<unsigned long>(max_control_gap_us),
-           static_cast<long>(kGatewayCoreRxBuffer),
-           static_cast<unsigned long>(binary_link::kMaxWireFrameSize));
-  enqueueUsb(link_line, true);
-
-  char queue_line[pc_ascii::kLineCapacity]{};
-  snprintf(queue_line, sizeof(queue_line),
-           "GATEWAY_QUEUES,usb_critical=%lu,usb_telemetry=%lu,"
-           "usb_queue_peak=%lu,usb_ascii_produced=%lu,usb_ascii_sent=%lu,"
-           "usb_ascii_dropped=%lu,usb_critical_drops=%lu,"
-           "pc_commands=%lu,pc_command_drops=%lu",
-           static_cast<unsigned long>(critical_count),
-           static_cast<unsigned long>(telemetry_count),
-           static_cast<unsigned long>(usb_queue_peak),
-           static_cast<unsigned long>(usb_ascii_frames_produced),
-           static_cast<unsigned long>(usb_ascii_frames_sent),
-           static_cast<unsigned long>(usb_ascii_frames_dropped),
-           static_cast<unsigned long>(usb_critical_drops),
-           static_cast<unsigned long>(command_count),
-           static_cast<unsigned long>(pc_command_drops));
-  enqueueUsb(queue_line, true);
-}
-
 uint16_t allocateSequence() {
   ++next_sequence;
   if (next_sequence == 0) ++next_sequence;
@@ -923,6 +878,11 @@ void sendReceiptAck(MessageType received_type, uint16_t sequence) {
              static_cast<uint8_t>(encoder.size()));
   last_receipt_sequence = sequence;
   last_receipt_type = received_type;
+}
+
+void requestLinkDiagnosticsAtTestEnd() {
+  const uint16_t sequence = allocateSequence();
+  sendBinary(MessageType::LINK_DIAGNOSTICS_REQ, sequence, nullptr, 0);
 }
 
 bool startTransaction(uint32_t pc_id, MessageType type,
@@ -1012,6 +972,7 @@ void clearGatewaySession() {
   mks_telemetry_sequence_seen = false;
   mks_telemetry_sequence_gaps = 0;
   latest_mks_link_diagnostics = MksLinkDiagnostics{};
+  pc_link_diagnostics_pending = false;
   usb_tx_state = UsbTxState{};
 
   lockShared();
@@ -1157,13 +1118,6 @@ void handleControlCommand(const UsbCommand& cmd) {
 
   if (strcmp(cmd.name, "HELLO") == 0) {
     startTransaction(cmd.id, MessageType::HELLO_REQ);
-    return;
-  }
-
-  if (strcmp(cmd.name, "STATUS") == 0) {
-    printGatewayStatus();
-    printGatewayLinkDiagnostics();
-    startTransaction(cmd.id, MessageType::STATUS_REQ);
     return;
   }
 
@@ -1503,54 +1457,6 @@ void handleInitResult(const Packet& packet) {
   completePending();
 }
 
-void handleStatus(const Packet& packet) {
-  Decoder d(packet.payload, packet.payload_length);
-  uint8_t state_raw = 0, initialized = 0, enabled = 0, fault_raw = 0;
-  int16_t remote_iq_limit = 0, target_ma = 0;
-  uint16_t loop_hz = 0, actual_period = 0;
-  uint32_t missed_ticks = 0;
-  uint16_t command_age = 0, rx_crc = 0, rx_cobs = 0, rx_format = 0,
-           rx_overflow = 0, tx_errors = 0;
-  if (!d.getU8(state_raw) || !d.getU8(initialized) || !d.getU8(enabled) ||
-      !d.getU8(fault_raw) || !d.getI16(remote_iq_limit) || !d.getI16(target_ma) ||
-      !d.getU16(loop_hz) || !d.getU16(actual_period) || !d.getU32(missed_ticks) ||
-      !d.getU16(command_age) || !d.getU16(rx_crc) || !d.getU16(rx_cobs) ||
-      !d.getU16(rx_format) || !d.getU16(rx_overflow) || !d.getU16(tx_errors) ||
-      !d.finished()) return;
-
-  mks_state = static_cast<RuntimeState>(state_raw);
-  mks_initialized = initialized != 0;
-  mks_enabled = enabled != 0;
-  mks_fault = static_cast<FaultCode>(fault_raw);
-  if (mks_fault != FaultCode::NONE) {
-    enterFault(mks_fault);
-  } else if (!mks_enabled && gateway_mode == GatewayMode::ENABLED) {
-    const bool test_was_active = timed_test.active();
-    enterSafeIdle();
-    if (test_was_active) sendUsbEvent("WARN", "TEST_ABORTED", "REMOTE_STATUS");
-    sendUsbEvent("WARN", "MOTOR_DISABLED_EXTERNALLY", "REMOTE_STATUS");
-  }
-
-  char line[360]{};
-  snprintf(line, sizeof(line),
-           "STATUS,state=%s,initialized=%d,motor_enabled=%d,fault=%s,"
-           "iq_limit_ma=%d,target_ma=%d,loop_hz=%u,actual_period_us=%u,"
-           "missed_ticks=%lu,command_age_ms=%u,link_crc_errors=%u,"
-           "link_cobs_errors=%u,link_format_errors=%u,link_overflow_errors=%u,"
-           "link_tx_errors=%u",
-           stateName(mks_state), initialized ? 1 : 0, enabled ? 1 : 0,
-           faultName(mks_fault), remote_iq_limit, target_ma, loop_hz, actual_period,
-           static_cast<unsigned long>(missed_ticks), command_age, rx_crc, rx_cobs,
-           rx_format, rx_overflow, tx_errors);
-  enqueueUsb(line, true);
-
-  if (pending.active && pending.request_type == MessageType::STATUS_REQ &&
-      packet.sequence == pending.sequence) {
-    sendUsbAck(pending.pc_id, "STATUS", "RECEIVED");
-    completePending();
-  }
-}
-
 void enqueuePcLinkDiagnostics() {
   // Keep only the latest diagnostics snapshot. There is nothing to queue.
   pc_link_diagnostics_pending = latest_mks_link_diagnostics.valid;
@@ -1664,7 +1570,6 @@ void handlePacket(const Packet& packet) {
     case MessageType::INIT_STARTED: handleInitStarted(packet); break;
     case MessageType::INIT_PROGRESS: handleInitProgress(packet); break;
     case MessageType::INIT_RESULT: handleInitResult(packet); break;
-    case MessageType::STATUS: handleStatus(packet); break;
     case MessageType::TELEMETRY: handleTelemetry(packet); break;
     case MessageType::EVENT: handleEvent(packet); break;
     case MessageType::LINK_DIAGNOSTICS: handleLinkDiagnostics(packet); break;
@@ -1939,7 +1844,6 @@ void setup() {
   updateSharedPcKeepalive();
   printGatewayHello();
   printGatewayStatus();
-  printGatewayLinkDiagnostics();
 #if defined(ARDUINO_UNO_Q) && !defined(GATEWAY_HOST_TEST)
   link_task_id = k_thread_create(
       &link_task_data, link_task_stack,

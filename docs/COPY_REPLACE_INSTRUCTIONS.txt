@@ -1,5 +1,24 @@
-1. Close the GUI.
-2. Copy pc\app.py from this patch into D:\Downloads\pc_uno_mks\pc\app.py
-3. Choose Replace when Windows asks.
-4. No firmware upload is required.
-5. Run 02_RUN_TESTS.bat, then open the GUI and run one short test.
+TARGET ROOT:
+D:\Downloads\pc_uno_mks
+
+REPLACE ONLY:
+1. firmware\MKS_UART_SLAVE_STEP1\BinaryLinkProtocol.h
+2. firmware\MKS_UART_SLAVE_STEP1\MKS_UART_SLAVE_STEP1.ino
+3. firmware\UNOQ_UART_MASTER_STEP1\BinaryLinkProtocol.h
+4. firmware\UNOQ_UART_MASTER_STEP1\UNOQ_UART_MASTER_STEP1.ino
+5. pc\app.py
+6. pc\tests\test_firmware_invariants.py
+7. pc\tests\test_runtime_safety_contract.py
+
+DO NOT DELETE OR REPLACE ANY OTHER FILE.
+
+UPLOAD ORDER:
+1. Upload MKS firmware.
+2. Upload UNO Q firmware.
+3. Run the GUI.
+
+REQUIRED HARDWARE CHECK:
+- Connect must complete RESET_SESSION and HELLO without timeout.
+- Run one short normal test: exactly one LINK_DIAGNOSTICS record should appear at test end.
+- Run one aborted test: exactly one LINK_DIAGNOSTICS record should appear when capture closes.
+- No LINK_DIAGNOSTICS should be emitted while idle or periodically during a test.

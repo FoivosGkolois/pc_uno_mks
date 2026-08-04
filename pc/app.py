@@ -454,13 +454,6 @@ class RuntimeApp(tk.Tk):
         if not ok:
             self.status_var.set(f"MKS LINK HANDSHAKE FAILED: {values.get('reason')}")
             return
-        self.status_var.set("MKS LINK OK — reading state")
-        self._send("STATUS", on_ack=self._after_initial_status)
-
-    def _after_initial_status(self, ok: bool, values: dict[str, object]):
-        if not ok:
-            self.status_var.set(f"STATUS READ FAILED: {values.get('reason')}")
-            return
         self.status_var.set(
             "READY — MOTOR DISABLED" if self.initialized else "CONNECTED — SAFE IDLE"
         )
@@ -851,7 +844,7 @@ class RuntimeApp(tk.Tk):
                 pending[0](ok, values)
             return
 
-        if parsed.tag in {"STATUS", "GATEWAY_STATUS"}:
+        if parsed.tag == "GATEWAY_STATUS":
             self._update_state(values)
             return
 
@@ -959,7 +952,7 @@ class RuntimeApp(tk.Tk):
                 self._set_enabled_state(remote_enabled)
         if "fault" in values:
             self.fault = str(values.get("fault", "NONE"))
-        state = str(values.get("state", values.get("mks_state", "STATUS")))
+        state = str(values.get("state", values.get("mks_state", "GATEWAY_STATUS")))
         if self.fault not in {"", "NONE"}:
             self.status_var.set(f"{state} — FAULT {self.fault}")
         elif self.enabled:

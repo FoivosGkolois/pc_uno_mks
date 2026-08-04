@@ -92,6 +92,19 @@ class FirmwareInvariantTests(unittest.TestCase):
         self.assertIn("char line[pc_ascii::kLineCapacity]", UNO)
         self.assertIn("GATEWAY_LINK", UNO)
 
+
+    def test_status_protocol_removed_and_diagnostics_requested_only_at_test_end(self):
+        self.assertNotIn("STATUS_REQ", HEADER)
+        self.assertNotIn("MessageType::STATUS", UNO)
+        self.assertNotIn("MessageType::STATUS", MKS)
+        self.assertIn("LINK_DIAGNOSTICS_REQ", HEADER)
+        self.assertIn("requestLinkDiagnosticsAtTestEnd();", body(UNO, "finishTestCapture"))
+        communication = body(MKS, "communicationTask")
+        self.assertNotIn("last_diagnostics_ms", communication)
+        self.assertNotIn("sendLinkDiagnostics", communication)
+        self.assertIn("case MessageType::LINK_DIAGNOSTICS_REQ", MKS)
+        self.assertIn("kProtocolVersion = 2", HEADER)
+
     def test_usb_transport_is_compact_event_driven_and_command_first(self):
         self.assertIn('#include "PcBinaryProtocol.h"', UNO)
         self.assertIn("encodeTelemetryBurst", UNO)

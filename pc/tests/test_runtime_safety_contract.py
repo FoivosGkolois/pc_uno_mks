@@ -119,7 +119,8 @@ class RuntimeSafetyContractTests(unittest.TestCase):
         self.assertIn("clearGatewaySession();", UNO)
         self.assertIn("MessageType::SAFE_SYNC_REQ", UNO)
         self.assertIn('self._send("HELLO", on_ack=self._after_hello)', APP)
-        self.assertIn('self._send("STATUS", on_ack=self._after_initial_status)', APP)
+        self.assertNotIn('self._send("STATUS"', APP)
+        self.assertNotIn("_after_initial_status", APP)
 
     def test_gui_distinguishes_hardware_and_communication_failure(self):
         self.assertIn("FOC RESULT NOT CONFIRMED — COMMUNICATION FAILURE", APP)

@@ -1,0 +1,17 @@
+PATCH 17 STEP 1 V2 — SURGICAL PROTOCOL SIMPLIFICATION
+
+Baseline:
+pc_uno_mks(9).zip, commit 08865c6 (revert of the failed Patch 17).
+
+Changes:
+1. STATUS_REQ and STATUS are removed completely from the UNO↔MKS protocol and implementation.
+2. Periodic LINK_DIAGNOSTICS transmission is removed.
+3. UNO requests one LINK_DIAGNOSTICS snapshot only when a normal or aborted test capture closes.
+4. PC startup no longer sends STATUS after HELLO.
+
+Explicitly unchanged:
+- Protocol version remains 2.
+- HELLO payload and startup handshake remain unchanged.
+- RESET_SESSION / SAFE_SYNC behavior remains unchanged.
+- RECEIPT_ACK remains unchanged for the later Step 2 patch.
+- CONTROL_CMD, telemetry, FOC, PI, ramps, watchdogs, motor behavior and USB bulk streaming remain unchanged.

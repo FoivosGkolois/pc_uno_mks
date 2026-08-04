@@ -1,0 +1,22 @@
+PATCH 20 v2 — PC master profile + binary latest-effort mailbox
+
+Baseline: post-Patch-19 UNO Q source supplied as pc_uno_mks(12).zip.
+
+Changes:
+- PC owns ramp-up, hold, ramp-down and controlled abort.
+- PC sends compact CRC/COBS binary effort frames at 100 Hz.
+- Effort is latest-value data, never queued as operator commands.
+- UNO Q stores only the latest valid effort and forwards it to MKS at 100 Hz.
+- START_TEST/ABORT_TEST remain readable ASCII operator commands with ACK/NACK.
+- MKS CONTROL_CMD now carries normalized effort_milli; MKS maps effort to Iq using configured iq_limit and command_sign.
+- Internal UNO-MKS protocol version increments from 2 to 3.
+- Full-test 6000-sample capture is replaced by a bounded 512-sample live staging buffer that compacts after each USB burst.
+- Existing telemetry fields, plotting flow, STOP priority, watchdogs, ACK/NACK transactions, CRC and COBS remain.
+
+Automatic validation:
+- 84/84 Python/C++ host tests PASS.
+- Python syntax PASS.
+- UNO Q/UNO R4 host compile PASS through test suite.
+- MKS strict host compile PASS through test suite.
+- UNO/MKS protocol headers byte-identical.
+- Static checks PASS except the pre-existing personal user_settings.json effort != 0 warning.

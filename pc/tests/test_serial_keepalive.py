@@ -46,23 +46,19 @@ class FakeSerial:
 
 
 class SerialKeepaliveTests(unittest.TestCase):
-    def test_keepalive_runs_outside_gui_periodic_loop(self):
+    def test_effort_stream_runs_outside_gui_periodic_loop(self):
         client = SerialClient(lambda _line: None)
         fake = FakeSerial()
         client.serial = fake
         client._stop.clear()
         client.set_keepalive_enabled(True)
-        self.assertEqual(client.KEEPALIVE_PERIOD_S, 1.0)
-        client.KEEPALIVE_PERIOD_S = 0.05
         worker = threading.Thread(target=client._keepalive_worker, args=(fake,))
         worker.start()
-        time.sleep(0.12)
+        time.sleep(0.06)
         client._stop.set()
         worker.join(timeout=1.0)
-
-        payloads = [payload.decode("ascii").strip() for payload in fake.writes]
-        self.assertGreaterEqual(len(payloads), 2)
-        self.assertTrue(all(line == "CMD,id=0,name=KEEPALIVE" for line in payloads))
+        self.assertGreaterEqual(len(fake.writes), 3)
+        self.assertTrue(all(payload.startswith(b"\x00\xa5") for payload in fake.writes))
 
     def test_disabled_keepalive_sends_nothing(self):
         client = SerialClient(lambda _line: None)

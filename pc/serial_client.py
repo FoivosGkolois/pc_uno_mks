@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -9,9 +10,9 @@ from serial.tools import list_ports
 
 
 if __package__:
-    from .binary_stream_protocol import BinaryFrame, MixedStreamParser, StreamError
+    from .binary_stream_protocol import (BinaryFrame, MixedStreamParser, StreamError, encode_effort_command, EFFORT_FLAG_START, EFFORT_FLAG_END, EFFORT_FLAG_ABORT)
 else:
-    from binary_stream_protocol import BinaryFrame, MixedStreamParser, StreamError
+    from binary_stream_protocol import (BinaryFrame, MixedStreamParser, StreamError, encode_effort_command, EFFORT_FLAG_START, EFFORT_FLAG_END, EFFORT_FLAG_ABORT)
 
 
 class SerialClient:
@@ -23,6 +24,9 @@ class SerialClient:
         self.serial: serial.Serial | None = None
         self._reader_thread: threading.Thread | None = None
         self._keepalive_thread: threading.Thread | None = None
+        self._effort_lock = threading.Lock()
+        self._effort_sequence = 0
+        self._profile: dict[str, float | bool] | None = None
         self._stop = threading.Event()
         self._keepalive_enabled = threading.Event()
         self._tx_lock = threading.Lock()
@@ -132,26 +136,91 @@ class SerialClient:
                     )
                 break
 
+    def start_effort_profile(self, effort: float, hold_s: float, iq_limit_a: float, slew_a_s: float) -> None:
+        if iq_limit_a <= 0 or slew_a_s <= 0:
+            raise ValueError("iq_limit_a and slew_a_s must be positive")
+        now = time.monotonic()
+        target = max(-1.0, min(1.0, float(effort)))
+        effort_slew_per_s = float(slew_a_s) / float(iq_limit_a)
+        with self._effort_lock:
+            self._profile = {
+                "active": True, "aborting": False, "start_pending": True,
+                "target": target, "current": 0.0,
+                "hold_s": float(hold_s), "slew_per_s": effort_slew_per_s,
+                "phase": 0.0, "phase_started": now, "last_update": now,
+            }
+
+    def abort_effort_profile(self) -> None:
+        with self._effort_lock:
+            if self._profile is not None and bool(self._profile.get("active")):
+                self._profile["aborting"] = True
+                self._profile["phase"] = 2.0
+                self._profile["phase_started"] = time.monotonic()
+
+    def _next_effort_command(self, now: float) -> tuple[int, int]:
+        flags = 0
+        effort = 0.0
+        with self._effort_lock:
+            profile = self._profile
+            if profile is not None and bool(profile.get("active")):
+                dt = max(0.0, min(0.1, now - float(profile["last_update"])))
+                profile["last_update"] = now
+                current = float(profile["current"])
+                phase = int(float(profile["phase"]))
+                target = float(profile["target"]) if phase < 2 else 0.0
+                step = float(profile["slew_per_s"]) * dt
+                if current < target:
+                    current = min(target, current + step)
+                elif current > target:
+                    current = max(target, current - step)
+                profile["current"] = current
+                if bool(profile.get("start_pending")):
+                    flags |= EFFORT_FLAG_START
+                    profile["start_pending"] = False
+                if phase == 0 and current == float(profile["target"]):
+                    profile["phase"] = 1.0
+                    profile["phase_started"] = now
+                elif phase == 1 and now - float(profile["phase_started"]) >= float(profile["hold_s"]):
+                    profile["phase"] = 2.0
+                    profile["phase_started"] = now
+                elif phase == 2 and current == 0.0:
+                    flags |= EFFORT_FLAG_END
+                    if bool(profile.get("aborting")):
+                        flags |= EFFORT_FLAG_ABORT
+                    profile["active"] = False
+                effort = current
+        return int(round(max(-1.0, min(1.0, effort)) * 1000.0)), flags
+
+    def _send_effort_to(self, serial_port: serial.Serial, effort_milli: int, flags: int) -> None:
+        self._effort_sequence = (self._effort_sequence + 1) & 0xFFFF
+        if self._effort_sequence == 0:
+            self._effort_sequence = 1
+        payload = encode_effort_command(self._effort_sequence, effort_milli, flags)
+        with self._tx_lock:
+            if self.serial is not serial_port or not serial_port.is_open:
+                raise RuntimeError("Serial port is not connected")
+            written = serial_port.write(payload)
+        self.on_record({"kind": "binary_tx", "frame_type": "EFFORT_COMMAND", "frame_sequence": self._effort_sequence, "effort_milli": effort_milli, "flags": flags, "bytes": written})
+
     def _keepalive_worker(self, serial_port: serial.Serial) -> None:
-        while (
-            not self._stop.is_set()
-            and self.serial is serial_port
-            and serial_port.is_open
-        ):
-            if self._keepalive_enabled.is_set():
-                try:
-                    self._send_to(serial_port, self.KEEPALIVE_LINE, "keepalive")
-                except Exception as exc:
-                    if not self._stop.is_set():
-                        self.on_record(
-                            {
-                                "kind": "transport_error",
-                                "code": "CLIENT_ERROR",
-                                "detail": str(exc),
-                            }
-                        )
-                    break
-            self._stop.wait(self.KEEPALIVE_PERIOD_S)
+        next_effort = time.monotonic()
+        next_keepalive = next_effort
+        while (not self._stop.is_set() and self.serial is serial_port and serial_port.is_open):
+            now = time.monotonic()
+            try:
+                if self._keepalive_enabled.is_set() and now >= next_effort:
+                    effort_milli, flags = self._next_effort_command(now)
+                    self._send_effort_to(serial_port, effort_milli, flags)
+                    next_effort += 0.010
+                    if now - next_effort > 0.050:
+                        next_effort = now + 0.010
+                elif not self._keepalive_enabled.is_set() and now >= next_keepalive:
+                    next_keepalive = now + self.KEEPALIVE_PERIOD_S
+            except Exception as exc:
+                if not self._stop.is_set():
+                    self.on_record({"kind": "transport_error", "code": "CLIENT_ERROR", "detail": str(exc)})
+                break
+            self._stop.wait(0.001)
 
     def next_id(self) -> int:
         with self._command_lock:

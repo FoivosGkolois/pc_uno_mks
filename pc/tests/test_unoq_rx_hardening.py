@@ -84,7 +84,7 @@ class UnoQRxHardeningTests(unittest.TestCase):
     def test_control_active_flag_is_in_binary_header(self):
         control_section = UNO[UNO.index("void serviceControlStream()"):]
         self.assertIn("binary_link::kControlFlagActive", control_section)
-        self.assertIn("encoder.putU16(0)", control_section)
+        self.assertIn("encoder.putU16(latest_effort_sequence)", control_section)
 
     def test_init_retry_cannot_fail_before_long_confirmation_window(self):
         service = function_body(UNO, "servicePendingTransaction")

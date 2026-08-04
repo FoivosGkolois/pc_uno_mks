@@ -49,7 +49,8 @@ class RuntimeSafetyContractTests(unittest.TestCase):
         self.assertIn("decodePI", MKS)
         self.assertNotIn("validatePI", MKS)
         self.assertIn("ReasonCode::INVALID_ENABLE_CONFIG", MKS)
-        self.assertIn("d.getI16(target_ma)", MKS)
+        self.assertIn("d.getI16(effort_milli)", MKS)
+        self.assertIn("bounded_effort", MKS)
 
     def test_runtime_is_100_hz_and_telemetry_is_not_queued(self):
         self.assertIn("kControlPeriodUs = 10000", UNO)
@@ -83,13 +84,13 @@ class RuntimeSafetyContractTests(unittest.TestCase):
         self.assertIn("resendCachedResponse", duplicate)
         self.assertIn("ResponseCache last_response", MKS)
 
-    def test_test_started_event_is_aligned_with_first_control_frame(self):
-        handler = function_body(UNO, "handleControlCommand")
-        self.assertIn("test_start_event_pending = true", handler)
+    def test_test_started_event_is_driven_by_first_binary_effort_frame(self):
+        handler = function_body(UNO, "handlePcEffortFrame")
+        self.assertIn("kEffortFlagStart", handler)
+        self.assertIn('sendUsbEvent("INFO", "TEST_STARTED"', handler)
         stream = function_body(UNO, "serviceControlStream")
-        send_pos = stream.index("sendBinary(MessageType::CONTROL_CMD")
-        event_pos = stream.index('sendUsbEvent("INFO", "TEST_STARTED"')
-        self.assertLess(send_pos, event_pos)
+        self.assertIn("latest_effort_milli", stream)
+        self.assertIn("sendBinary(MessageType::CONTROL_CMD", stream)
 
     def test_keepalive_is_independent_of_gui_rendering(self):
         self.assertIn("_keepalive_thread", SERIAL_CLIENT)

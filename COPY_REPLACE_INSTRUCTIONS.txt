@@ -1,21 +1,31 @@
-PATCH 19 — MERGE HELLO + SAFE_SYNC
-Baseline: pc_uno_mks(10).zip, Git f1e08ac (Patch 18 applied)
+PATCH 20 v2 — COPY / REPLACE
 
-COPY / REPLACE
-Extract this ZIP into the root of your current pc_uno_mks folder and replace only the included files.
-Do not delete or replace any other files.
+Extract this ZIP into the current pc_uno_mks repository root and replace only the included files.
 
-FIRMWARE UPLOAD ORDER
-1. Upload firmware/MKS_UART_SLAVE_STEP1/MKS_UART_SLAVE_STEP1.ino to MKS.
-2. Upload firmware/UNOQ_UART_MASTER_STEP1/UNOQ_UART_MASTER_STEP1.ino to UNO Q.
-3. Start the GUI normally.
+Changed runtime files:
+- pc/app.py
+- pc/binary_stream_protocol.py
+- pc/serial_client.py
+- firmware/UNOQ_UART_MASTER_STEP1/BinaryLinkProtocol.h
+- firmware/UNOQ_UART_MASTER_STEP1/PcBinaryProtocol.h
+- firmware/UNOQ_UART_MASTER_STEP1/UNOQ_UART_MASTER_STEP1.ino
+- firmware/MKS_UART_SLAVE_STEP1/BinaryLinkProtocol.h
+- firmware/MKS_UART_SLAVE_STEP1/MKS_UART_SLAVE_STEP1.ino
 
-WHY BOTH FIRMWARES
-The internal UNO–MKS startup messages changed from HELLO + SAFE_SYNC to one SYNC request/response.
-Both endpoints must therefore use the included matching BinaryLinkProtocol.h.
+Changed validation files:
+- pc/static_check.py
+- pc/tests/test_firmware_invariants.py
+- pc/tests/test_runtime_safety_contract.py
+- pc/tests/test_serial_keepalive.py
+- pc/tests/test_unoq_rx_hardening.py
+- pc/tests/unoq_gateway_host_compile.cpp
 
-HARDWARE CHECK
-- Connect once: RESET_SESSION must complete without timeout.
-- GUI must reach CONNECTED — SAFE IDLE directly, without a second HELLO transaction.
-- Initialize, enable at zero, run one short test, then disable.
-- Existing telemetry, plots, STOP and diagnostics behavior must remain unchanged.
+Upload order because the internal protocol version changed:
+1. MKS firmware
+2. UNO Q firmware
+
+Then run:
+- 02_RUN_TESTS.bat
+- 01_RUN_GUI.bat
+
+Do not copy/delete any unrelated files.

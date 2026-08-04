@@ -29,10 +29,10 @@ checks: list[tuple[bool, str]] = [
      "Every internal frame fits the UNO Q default RX buffer"),
     ("kPcTimeoutMs" in uno and "COMMAND_TIMEOUT_MS" in mks,
      "Two-layer timeout safety"),
-    ("requested_effort_milli" in uno and "MessageType::CONTROL_CMD" in uno,
-     "Gateway owns effort mapping and 100 Hz command stream"),
-    ("SET_EFFORT" not in mks and "validateLineCrc" not in mks,
-     "MKS receives compact current commands, not GUI effort/ASCII frames"),
+    ("latest_effort_milli" in uno and "MessageType::CONTROL_CMD" in uno and "TimedTestController timed_test" not in uno,
+     "PC owns profile while gateway forwards latest effort at 100 Hz"),
+    ("effort_milli" in mks and "target_ma" in mks and "validateLineCrc" not in mks,
+     "MKS receives compact normalized effort and maps it to current"),
     ("hardOutputsOff();" in mks and "MOTOR_ENABLED_AT_ZERO" in mks,
      "MKS boots off and enables at zero"),
     ("RUN_CURRENT_BENCH" not in app + uno + mks,
@@ -65,9 +65,9 @@ checks: list[tuple[bool, str]] = [
     ("PcBinaryProtocol.h" in uno and "usb_telemetry_queue" not in uno and
      "encodeTelemetryBurst" in uno and "kUsbTelemetryBurstTargetBytes = 768u" in uno and "usb_critical_queue" in uno,
      "PC transport uses compact binary data frames and event-based ASCII control"),
-    ("TimedTestController" in uno and "START_TEST" in uno and
+    ("start_effort_profile" in serial_client and "TimedTestController timed_test" not in uno and
      "TEST_COMPLETE" in uno,
-     "Timed test state machine runs on UNO Q"),
+     "Timed test state machine runs on PC"),
     ("FIRST_COMMAND_TIMEOUT_MS" in mks and
      "command_watchdog_armed" in mks and
      "latched_fault_command_age_ms" in mks,
@@ -78,11 +78,9 @@ checks: list[tuple[bool, str]] = [
     ('parsed.tag not in {"SAMPLE", "T", "L"}' in app and
      "effort_requested" not in (ROOT / "pc" / "session_logger.py").read_text(encoding="utf-8"),
      "Events are not spammed by telemetry and requested effort is not repeated"),
-    ("_keepalive_worker" in serial_client and
-     'KEEPALIVE_LINE = "CMD,id=0,name=KEEPALIVE"' in serial_client and
-     "KEEPALIVE_PERIOD_S = 1.0" in serial_client and
+    ("_keepalive_worker" in serial_client and "_send_effort_to" in serial_client and
      "kPcTimeoutMs = 3500" in uno,
-     "PC keepalive is a quiet 1 Hz heartbeat with a 3.5 s supervisor"),
+     "PC effort stream is the enabled heartbeat with a 3.5 s supervisor"),
     ("currentMksLinkTimeoutMs" in uno and
      "configured_telemetry_ms * 3u + 100u" in uno,
      "MKS liveness timeout scales with configured telemetry period"),

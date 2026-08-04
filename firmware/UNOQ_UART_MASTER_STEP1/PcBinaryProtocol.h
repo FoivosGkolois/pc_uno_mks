@@ -76,3 +76,96 @@ inline size_t encodeFrame(FrameType type, uint16_t frame_sequence,
 }
 
 }  // namespace pc_binary
+
+namespace pc_binary {
+constexpr uint8_t kEffortCommandType = 16;
+constexpr uint8_t kEffortFlagStart = 0x01;
+constexpr uint8_t kEffortFlagEnd = 0x02;
+constexpr uint8_t kEffortFlagAbort = 0x04;
+
+struct EffortCommand {
+  uint16_t sequence = 0;
+  int16_t effort_milli = 0;
+  uint8_t flags = 0;
+};
+
+class InputReceiver {
+ public:
+  enum class Result : uint8_t { NONE, ASCII_BYTE, EFFORT, ERROR };
+
+  Result feed(uint8_t value, uint8_t& ascii_value, EffortCommand& effort) {
+    if (in_binary_) {
+      if (value == kDelimiter) {
+        in_binary_ = false;
+        const Result result = decode(effort);
+        length_ = 0;
+        after_zero_ = true;
+        return result;
+      }
+      if (length_ >= sizeof(encoded_)) {
+        dropping_ = true;
+        return Result::NONE;
+      }
+      if (!dropping_) encoded_[length_++] = value;
+      return Result::NONE;
+    }
+
+    if (after_zero_) {
+      if (value == kMarker) {
+        after_zero_ = false;
+        in_binary_ = true;
+        dropping_ = false;
+        length_ = 0;
+        return Result::NONE;
+      }
+      if (value == kDelimiter) return Result::NONE;
+      after_zero_ = false;
+    }
+
+    if (value == kDelimiter) {
+      after_zero_ = true;
+      return Result::NONE;
+    }
+    ascii_value = value;
+    return Result::ASCII_BYTE;
+  }
+
+  void reset() {
+    in_binary_ = false;
+    after_zero_ = false;
+    dropping_ = false;
+    length_ = 0;
+  }
+
+ private:
+  Result decode(EffortCommand& effort) {
+    if (dropping_ || length_ == 0) return Result::ERROR;
+    uint8_t raw[kMaxRawFrameSize]{};
+    const size_t raw_length = binary_link::cobsDecode(
+        encoded_, length_, raw, sizeof(raw));
+    if (raw_length != kHeaderSize + 3u + kCrcSize) return Result::ERROR;
+    if (raw[0] != kProtocolVersion || raw[1] != kEffortCommandType || raw[4] != 3u) {
+      return Result::ERROR;
+    }
+    const uint16_t expected_crc = binary_link::crc16CcittFalse(raw, raw_length - 2u);
+    const uint16_t received_crc = static_cast<uint16_t>(raw[raw_length - 2u]) |
+        (static_cast<uint16_t>(raw[raw_length - 1u]) << 8u);
+    if (expected_crc != received_crc) return Result::ERROR;
+    effort.sequence = static_cast<uint16_t>(raw[2]) |
+        (static_cast<uint16_t>(raw[3]) << 8u);
+    effort.effort_milli = static_cast<int16_t>(
+        static_cast<uint16_t>(raw[5]) | (static_cast<uint16_t>(raw[6]) << 8u));
+    effort.flags = raw[7];
+    if (effort.effort_milli < -1000 || effort.effort_milli > 1000) {
+      return Result::ERROR;
+    }
+    return Result::EFFORT;
+  }
+
+  uint8_t encoded_[kMaxEncodedFrameSize]{};
+  size_t length_ = 0;
+  bool in_binary_ = false;
+  bool after_zero_ = false;
+  bool dropping_ = false;
+};
+}  // namespace pc_binary

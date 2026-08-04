@@ -98,9 +98,9 @@ int main() {
   gateway_mode = GatewayMode::ENABLED;
   mks_enabled = true;
   iq_limit_ma = 100;
-  slew_ma_s = 10000;
   command_sign = 1;
-  assert(timed_test.start(1000, 1000, 0));
+  latest_effort_milli = 1000;
+  latest_effort_sequence = 7;
   last_control_us = 0;
   next_control_us = 0;
   fake_time = 1;
@@ -157,8 +157,8 @@ int main() {
 #else
   Serial1.clear();
 #endif
-  timed_test.reset();
-  applied_iq_internal_ua = 0;
+  latest_effort_milli = 0;
+  latest_effort_sequence = 0;
   gateway_mode = GatewayMode::ENABLED;
   mks_enabled = true;
   next_control_us = 0;

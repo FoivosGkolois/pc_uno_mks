@@ -21,8 +21,7 @@ Maximum wire frame: 50 bytes.
 
 ## Main requests
 
-- `HELLO_REQ`
-- `SAFE_SYNC_REQ`
+- `SYNC_REQ`
 - `CONFIG_INIT_REQ`
 - `INIT_FOC_REQ`
 - `APPLY_PI_REQ`
@@ -30,8 +29,15 @@ Maximum wire frame: 50 bytes.
 - `STOP_REQ`
 - `RESET_FAULT_REQ`
 - `CONTROL_CMD`
-- `STATUS_REQ`
-- `RECEIPT_ACK`
+
+## Main responses
+
+- `SYNC_RESP`
+- `ACK` / `NACK`
+- `INIT_STARTED` / `INIT_PROGRESS` / `INIT_RESULT`
+- `TELEMETRY`
+- `EVENT`
+- `LINK_DIAGNOSTICS`
 
 `START_TEST` and `ABORT_TEST` are PC→UNO Q ASCII commands. They are not sent to MKS.
 The UNO Q converts the test state into 100 Hz `CONTROL_CMD` frames.
@@ -39,7 +45,7 @@ The UNO Q converts the test state into 100 Hz `CONTROL_CMD` frames.
 ## Reliability
 
 - One normal request is outstanding at a time.
-- Critical MKS responses are retained and retried until `RECEIPT_ACK` or a bounded limit.
+- If a response is lost, UNO retries the original request; MKS replays its cached response for the duplicate sequence.
 - FOC initialization is event-based; no periodic status polling during alignment.
 - Telemetry is not acknowledged and is sequence-numbered.
 - COBS delimiter and CRC permit rejection and resynchronization after corruption.

@@ -119,7 +119,7 @@ struct PendingTransaction {
   bool active = false;
   uint16_t sequence = 0;
   uint32_t pc_id = 0;
-  MessageType request_type = MessageType::HELLO_REQ;
+  MessageType request_type = MessageType::SYNC_REQ;
   uint8_t payload[binary_link::kMaxPayloadSize]{};
   uint8_t payload_length = 0;
   uint8_t attempts = 0;
@@ -387,8 +387,7 @@ const char* stageName(InitStage stage) {
 
 const char* requestName(MessageType type) {
   switch (type) {
-    case MessageType::HELLO_REQ: return "HELLO";
-    case MessageType::SAFE_SYNC_REQ: return "RESET_SESSION";
+    case MessageType::SYNC_REQ: return "RESET_SESSION";
     case MessageType::CONFIG_INIT_REQ: return "CONFIG_INIT";
     case MessageType::INIT_FOC_REQ: return "INIT_FOC";
     case MessageType::APPLY_PI_REQ: return "APPLY_PI";
@@ -1099,14 +1098,10 @@ void requestPriorityStop(uint32_t pc_id, const char* pc_name) {
 void handleControlCommand(const UsbCommand& cmd) {
   if (strcmp(cmd.name, "RESET_SESSION") == 0) {
     clearGatewaySession();
-    startTransaction(cmd.id, MessageType::SAFE_SYNC_REQ);
+    startTransaction(cmd.id, MessageType::SYNC_REQ);
     return;
   }
 
-  if (strcmp(cmd.name, "HELLO") == 0) {
-    startTransaction(cmd.id, MessageType::HELLO_REQ);
-    return;
-  }
 
   if (strcmp(cmd.name, "CONFIG_INIT") == 0) {
     if (gateway_mode != GatewayMode::SAFE_IDLE || mks_enabled) {
@@ -1349,10 +1344,7 @@ void handleAck(const Packet& packet, bool nack) {
     sendUsbAck(pc_id, name, detail_text);
   }
 
-  if (pending.request_type == MessageType::SAFE_SYNC_REQ) {
-    enterSafeIdle();
-    mks_fault = FaultCode::NONE;
-  } else if (pending.request_type == MessageType::ENABLE_REQ) {
+  if (pending.request_type == MessageType::ENABLE_REQ) {
     mks_enabled = true;
     gateway_mode = GatewayMode::ENABLED;
     mks_state = RuntimeState::ENABLED;
@@ -1367,25 +1359,40 @@ void handleAck(const Packet& packet, bool nack) {
   completePending();
 }
 
-void handleHello(const Packet& packet) {
-  if (!pending.active || pending.request_type != MessageType::HELLO_REQ ||
+void handleSync(const Packet& packet) {
+  if (!pending.active || pending.request_type != MessageType::SYNC_REQ ||
       packet.sequence != pending.sequence) return;
   Decoder d(packet.payload, packet.payload_length);
   uint8_t board_id = 0;
   uint8_t protocol = 0;
   uint8_t max_wire = 0;
   uint8_t capabilities = 0;
+  uint8_t initialized = 0;
+  uint8_t enabled = 0;
+  uint8_t state_raw = 0;
+  uint8_t fault_raw = 0;
   if (!d.getU8(board_id) || !d.getU8(protocol) || !d.getU8(max_wire) ||
-      !d.getU8(capabilities) || !d.finished()) return;
+      !d.getU8(capabilities) || !d.getU8(initialized) || !d.getU8(enabled) ||
+      !d.getU8(state_raw) || !d.getU8(fault_raw) || !d.finished()) return;
   (void)board_id;
   (void)capabilities;
-  printGatewayHello();
+  (void)initialized;
   if (protocol != binary_link::kProtocolVersion ||
-      max_wire > binary_link::kMaxWireFrameSize) {
-    sendUsbNack(pending.pc_id, "HELLO", "PROTOCOL_MISMATCH");
-  } else {
-    sendUsbAck(pending.pc_id, "HELLO", "MKS_BINARY_LINK_OK");
+      max_wire > binary_link::kMaxWireFrameSize || enabled != 0) {
+    sendUsbNack(pending.pc_id, "RESET_SESSION",
+                protocol != binary_link::kProtocolVersion ||
+                        max_wire > binary_link::kMaxWireFrameSize
+                    ? "PROTOCOL_MISMATCH"
+                    : "MKS_NOT_SAFE");
+    completePending();
+    return;
   }
+  mks_state = static_cast<RuntimeState>(state_raw);
+  mks_fault = static_cast<FaultCode>(fault_raw);
+  enterSafeIdle();
+  mks_fault = FaultCode::NONE;
+  printGatewayHello();
+  sendUsbAck(pending.pc_id, "RESET_SESSION", "SYNCED_MKS_SAFE");
   completePending();
 }
 
@@ -1548,7 +1555,7 @@ void handlePacket(const Packet& packet) {
   mks_packet_seen = true;
   last_mks_packet_ms = millis();
   switch (packet.type) {
-    case MessageType::HELLO_RESP: handleHello(packet); break;
+    case MessageType::SYNC_RESP: handleSync(packet); break;
     case MessageType::ACK: handleAck(packet, false); break;
     case MessageType::NACK: handleAck(packet, true); break;
     case MessageType::INIT_STARTED: handleInitStarted(packet); break;

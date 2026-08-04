@@ -116,8 +116,8 @@ class RuntimeSafetyContractTests(unittest.TestCase):
 
     def test_reset_session_is_safe_and_transactions_are_sequential(self):
         self.assertIn("clearGatewaySession();", UNO)
-        self.assertIn("MessageType::SAFE_SYNC_REQ", UNO)
-        self.assertIn('self._send("HELLO", on_ack=self._after_hello)', APP)
+        self.assertIn("MessageType::SYNC_REQ", UNO)
+        self.assertNotIn('self._send("HELLO"', APP)
         self.assertNotIn('self._send("STATUS"', APP)
         self.assertNotIn("_after_initial_status", APP)
 

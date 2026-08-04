@@ -50,8 +50,9 @@ checks: list[tuple[bool, str]] = [
     ("INIT_STARTED" in uno and "INIT_PROGRESS" in uno and
      "INIT_RESULT" in uno,
      "FOC initialization is event based"),
-    ("RECEIPT_ACK" in uno and "RELIABLE_RETRY_MS" in mks,
-     "Critical responses use acknowledgement and bounded retry"),
+    ("RECEIPT_ACK" not in uno + mks and
+     "resendCachedResponse" in mks and "last_response" in mks,
+     "Request retries use cached single responses without receipt ACK"),
     ("ARDUINO_UNO_Q" in uno and "ARDUINO_UNOR4_WIFI" in uno and
      "Serial3" in uno and "Serial1" in uno,
      "Gateway selects explicit UNO Q / UNO R4 UART mappings"),

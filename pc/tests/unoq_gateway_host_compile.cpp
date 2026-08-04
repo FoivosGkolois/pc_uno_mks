@@ -73,7 +73,7 @@ int main() {
 #else
   Serial1.clear();
 #endif
-  assert(startTransaction(10, binary_link::MessageType::HELLO_REQ));
+  assert(startTransaction(10, binary_link::MessageType::SYNC_REQ));
 #if defined(ARDUINO_UNO_Q)
   assert(!Serial3.bytes.empty());
   assert(Serial3.bytes.size() <= binary_link::kMaxWireFrameSize);

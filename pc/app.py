@@ -447,13 +447,6 @@ class RuntimeApp(tk.Tk):
         self._log_local(
             f"SESSION_SYNC_COMPLETE,discarded_pre_sync={self.pre_sync_discarded}"
         )
-        self.status_var.set("SAFE STATE CONFIRMED — checking MKS link")
-        self._send("HELLO", on_ack=self._after_hello)
-
-    def _after_hello(self, ok: bool, values: dict[str, object]):
-        if not ok:
-            self.status_var.set(f"MKS LINK HANDSHAKE FAILED: {values.get('reason')}")
-            return
         self.status_var.set(
             "READY — MOTOR DISABLED" if self.initialized else "CONNECTED — SAFE IDLE"
         )

@@ -25,7 +25,7 @@ constexpr uint8_t kDelimiter = 0x00;
 constexpr uint16_t kCrcInitial = 0xFFFFu;
 
 // Fixed payload contracts. Both endpoints compile the same header.
-constexpr uint8_t kHelloPayloadSize = 4;
+constexpr uint8_t kSyncPayloadSize = 8;
 constexpr uint8_t kAckPayloadSize = 2;
 constexpr uint8_t kConfigInitPayloadSize = 36;
 constexpr uint8_t kPiPayloadSize = 24;
@@ -42,8 +42,7 @@ static_assert(kMaxWireFrameSize <= 64,
 
 // Requests 0x01..0x3F, responses/events 0x80..0xBF.
 enum class MessageType : uint8_t {
-  HELLO_REQ = 0x01,
-  SAFE_SYNC_REQ = 0x02,
+  SYNC_REQ = 0x01,
   CONFIG_INIT_REQ = 0x03,
   INIT_FOC_REQ = 0x04,
   APPLY_PI_REQ = 0x05,
@@ -53,7 +52,7 @@ enum class MessageType : uint8_t {
   CONTROL_CMD = 0x09,
   LINK_DIAGNOSTICS_REQ = 0x0C,
 
-  HELLO_RESP = 0x80,
+  SYNC_RESP = 0x80,
   ACK = 0x81,
   NACK = 0x82,
   INIT_STARTED = 0x83,

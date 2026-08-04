@@ -272,6 +272,22 @@ bool resendCachedResponse(uint16_t sequence) {
   return true;
 }
 
+
+void sendSyncResponse(uint16_t sequence) {
+  uint8_t payload[binary_link::kSyncPayloadSize]{};
+  Encoder e(payload, sizeof(payload));
+  e.putU8(1);  // board id: MKS ESP32 FOC V1
+  e.putU8(binary_link::kProtocolVersion);
+  e.putU8(static_cast<uint8_t>(binary_link::kMaxWireFrameSize));
+  e.putU8(0x07);  // init, current control, telemetry
+  e.putU8(initialization_complete ? 1u : 0u);
+  e.putU8(motor_enabled ? 1u : 0u);
+  e.putU8(static_cast<uint8_t>(runtime_state));
+  e.putU8(static_cast<uint8_t>(fault_code));
+  sendResponse(MessageType::SYNC_RESP, sequence, payload,
+               static_cast<uint8_t>(e.size()));
+}
+
 void sendAck(uint16_t sequence, MessageType request, AckDetail detail) {
   uint8_t payload[binary_link::kAckPayloadSize]{};
   Encoder e(payload, sizeof(payload));
@@ -716,8 +732,12 @@ void sendLinkDiagnostics(uint16_t sequence) {
 
 void sendRuntimeResponse(const ControlResponse& response) {
   if (response.type == MessageType::ACK) {
-    sendAck(response.sequence, response.request_type,
-            static_cast<AckDetail>(response.code));
+    if (response.request_type == MessageType::SYNC_REQ) {
+      sendSyncResponse(response.sequence);
+    } else {
+      sendAck(response.sequence, response.request_type,
+              static_cast<AckDetail>(response.code));
+    }
   } else if (response.type == MessageType::NACK) {
     sendNack(response.sequence, response.request_type,
              static_cast<ReasonCode>(response.code));
@@ -814,23 +834,7 @@ void handlePacket(const Packet& packet) {
 
   Decoder d(packet.payload, packet.payload_length);
   switch (packet.type) {
-    case MessageType::HELLO_REQ: {
-      if (!d.finished()) {
-        sendNack(packet.sequence, packet.type, ReasonCode::INVALID_PAYLOAD);
-        break;
-      }
-      uint8_t payload[binary_link::kHelloPayloadSize]{};
-      Encoder e(payload, sizeof(payload));
-      e.putU8(1);  // board id: MKS ESP32 FOC V1
-      e.putU8(binary_link::kProtocolVersion);
-      e.putU8(static_cast<uint8_t>(binary_link::kMaxWireFrameSize));
-      e.putU8(0x07);  // init, current control, telemetry
-      sendPacketNow(MessageType::HELLO_RESP, packet.sequence, payload,
-                    static_cast<uint8_t>(e.size()));
-      break;
-    }
-
-    case MessageType::SAFE_SYNC_REQ:
+    case MessageType::SYNC_REQ:
       if (!d.finished()) {
         sendNack(packet.sequence, packet.type, ReasonCode::INVALID_PAYLOAD);
         break;
@@ -848,7 +852,7 @@ void handlePacket(const Packet& packet) {
         if (fault_code == FaultCode::COMMAND_TIMEOUT) fault_code = FaultCode::NONE;
         runtime_state = initialization_complete ? RuntimeState::READY
                                                 : RuntimeState::PREINIT;
-        sendAck(packet.sequence, packet.type, AckDetail::SAFE_STATE);
+        sendSyncResponse(packet.sequence);
       }
       break;
 

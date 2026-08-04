@@ -1,0 +1,8 @@
+PATCH 19 — STARTUP HANDSHAKE SIMPLIFICATION
+
+- Replaces HELLO_REQ + SAFE_SYNC_REQ with one SYNC_REQ.
+- Replaces HELLO_RESP + SAFE_SYNC ACK with one SYNC_RESP.
+- SYNC performs both jobs atomically: verifies the MKS link/protocol and forces the MKS into a safe motor-disabled state.
+- PC now sends only RESET_SESSION at connect; the separate HELLO command and callback are removed.
+- Does not change CONTROL_CMD, telemetry, FOC, PI, ramps, watchdogs, STOP priority or test behavior.
+- Internal protocol version remains 2; both firmwares must still be uploaded together because the message contract changed.

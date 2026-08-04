@@ -1,73 +1,39 @@
-# Architecture and safety — V3 deterministic runtime
+# Architecture and safety — UNO R4 WiFi gateway
 
-## Ownership
+## Runtime ownership
 
-### PC
-- Owns configuration entry, operator actions, logging and visualization.
-- Sends one `START_TEST` request containing effort, hold duration, test Iq limit and slew; it does not stream current targets.
-- The ENABLE Iq limit is the MKS hard ceiling. A test may use the same or a lower limit, never a higher one.
-- Runs a background 10 Hz session keepalive only while enabled.
+### PC / USB service
+- Uses `Serial` over USB-C.
+- Receives ASCII commands.
+- Sends ACK/NACK/events and compact binary telemetry.
+- Stores test data on the PC; the R4 does not retain a full trial in RAM.
 
-### UNO Q USB service
-- Sole owner of USB `Serial`.
-- Parses PC commands and drains PC-facing output.
-- Never writes to the MKS UART.
+### UNO R4 cooperative gateway
+- Uses `Serial1` on D1/TX and D0/RX for the MKS link.
+- Runs one non-blocking cooperative loop.
+- Services MKS/STOP/watchdogs before PC output.
+- Sends the active `CONTROL_CMD` at 100 Hz.
+- Maintains only a small bounded live telemetry queue.
 
-### UNO Q link/control task
-- Sole owner of `Serial3` to MKS.
-- Runs independently from the USB service.
-- Sends a 100 Hz `CONTROL_CMD` stream.
-- Owns effort mapping, slew and timed-test state.
-- Owns normal command transactions, retries, STOP priority and link supervision.
+### MKS actuator controller
+- Owns AS5600, current sensing, SimpleFOC, PWM and hard output disable.
+- Enforces its independent command watchdog.
 
-### MKS ESP32
-- Owns motor driver, encoder, current sensing, SimpleFOC and current PI.
-- Owns final motor enable/disable and command watchdog.
-- The fast FOC task performs no UART writes.
+## Safety invariants
 
-## Shared data between UNO Q contexts
+1. Motor disabled at boot.
+2. CONFIG and INIT_FOC must complete before ENABLE.
+3. ENABLE starts at zero target.
+4. STOP has priority over normal commands.
+5. PC command timeout requests STOP/DISABLE.
+6. R4–MKS link timeout requests STOP/DISABLE.
+7. MKS command timeout independently disables output.
+8. Faults do not auto-clear and the motor does not auto-enable.
+9. Test telemetry loss never changes the motor command path.
 
-Only bounded structures are shared:
-- PC command FIFO: 8 entries.
-- Priority STOP mailbox: 1 entry.
-- Critical PC-output FIFO: 32 entries.
-- Latest telemetry slot: 1 entry.
-- PC keepalive timestamp: 1 value.
+## Memory policy
 
-All are protected by one mutex. No dynamic allocation is used.
-
-## Timed-test state machine
-
-`IDLE → RAMP_UP → HOLD → RAMP_DOWN → IDLE`
-
-- `TEST_STARTED` is emitted only on the same 100 Hz cycle in which the first test control frame is successfully written to the MKS link.
-- `HOLD` begins only when the internally applied target reaches the requested target and that control frame is successfully written.
-- Hold duration is measured only in `HOLD`.
-- Normal completion reaches zero through the configured slew.
-- `ABORT_TEST` performs ramp-to-zero.
-- `STOP`, PC timeout, MKS link timeout or fault cancels the test and requests immediate disable.
-
-## Watchdogs
-
-1. **MKS startup command watchdog: 500 ms**
-   - Active after `motor.enable()` until the first valid `CONTROL_CMD`.
-2. **MKS rolling command watchdog: 200 ms**
-   - Active after the first valid command.
-3. **UNO Q PC-session watchdog: 1 s**
-   - Active during `ENABLE_PENDING` and `ENABLED`.
-   - Keepalive is generated independently from GUI rendering.
-4. **UNO Q MKS receive watchdog**
-   - Minimum 500 ms.
-   - Automatically scales to `3 × telemetry period + 100 ms` so a legal slow telemetry setting cannot create a false fault.
-
-## Required invariants
-
-- Motor disabled at boot and after FOC init.
-- Enable always starts with target zero.
-- No USB operation can delay the 100 Hz MKS stream.
-- One normal MKS transaction is outstanding at a time.
-- STOP bypasses the normal command queue.
-- Telemetry is best-effort; critical responses are reliable and bounded.
-- Unsolicited reliable MKS events use unique sequence numbers, so one event cannot overwrite another pending event.
-- Corrupt binary frames are rejected by COBS/CRC without changing target.
-- A communication fault never clears a latched motor fault silently.
+- No full-test capture buffer in R4 RAM.
+- No large USB transmission batches.
+- Small bounded queues only.
+- Telemetry sequence numbers expose any dropped samples.

@@ -5,15 +5,15 @@ import hashlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-UNO_PATH = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "UNOQ_UART_MASTER_STEP1.ino"
+UNO_PATH = ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "UNOR4_WIFI_MKS_GATEWAY.ino"
 MKS_PATH = ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "MKS_UART_SLAVE_STEP1.ino"
-UNO_HEADER = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "BinaryLinkProtocol.h"
+UNO_HEADER = ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "BinaryLinkProtocol.h"
 MKS_HEADER = ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "BinaryLinkProtocol.h"
 APP = ROOT / "pc" / "app.py"
 CONFIG = ROOT / "config" / "user_settings.json"
 SERIAL_CLIENT = ROOT / "pc" / "serial_client.py"
-STANDALONE_TEST = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "StandaloneTestController.h"
-MOTOR_BACKEND = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "MksMotorBackend.h"
+STANDALONE_TEST = ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "StandaloneTestController.h"
+MOTOR_BACKEND = ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "MksMotorBackend.h"
 
 uno = UNO_PATH.read_text(encoding="utf-8")
 mks = MKS_PATH.read_text(encoding="utf-8")
@@ -30,7 +30,7 @@ checks: list[tuple[bool, str]] = [
      hashlib.sha256(MKS_HEADER.read_bytes()).digest(),
      "UNO/MKS binary protocol headers are identical"),
     ("kMaxWireFrameSize <= 64" in header and "COBS" in header,
-     "Every internal frame fits the UNO Q default RX buffer"),
+     "Every internal frame fits the bounded UART frame size"),
     ("kPcTimeoutMs" in uno and "COMMAND_TIMEOUT_MS" in mks,
      "Two-layer timeout safety"),
     ('#include "StandaloneTestController.h"' in uno and
@@ -64,22 +64,27 @@ checks: list[tuple[bool, str]] = [
     ("RECEIPT_ACK" not in uno + mks and
      "resendCachedResponse" in mks and "last_response" in mks,
      "Request retries use cached single responses without receipt ACK"),
-    ("ARDUINO_UNO_Q" in uno and "ARDUINO_UNOR4_WIFI" in uno and
-     "Serial3" in uno and "Serial1" in uno,
-     "Gateway selects explicit UNO Q / UNO R4 UART mappings"),
+    ("ARDUINO_UNOR4_WIFI" in uno and
+     "#define GATEWAY_LINK_SERIAL Serial1" in uno and
+     "ARDUINO_UNO_Q" not in uno and "ARDUINO_UNOR4_MINIMA" not in uno and
+     "Serial2" not in uno and "Serial3" not in uno,
+     "Gateway is UNO R4 WiFi-only and uses Serial1 on D1/D0"),
     ("FOC RESULT NOT CONFIRMED — COMMUNICATION FAILURE" in app,
      "GUI distinguishes communication failure from FOC hardware failure"),
-    ("void linkTask(void*, void*, void*)" in uno and
-     "K_MUTEX_DEFINE(shared_mutex)" in uno and
+    ("void linkTask(void*, void*, void*)" not in uno and
+     "K_MUTEX_DEFINE(shared_mutex)" not in uno and
+     "noInterrupts()" not in uno and
      "void serviceUsbOutput()" in uno,
-     "UNO Q isolates MKS control from USB/GUI service"),
-    ("PcBinaryProtocol.h" in uno and "usb_telemetry_queue" not in uno and
-     "encodeTelemetryBurst" in uno and "kUsbTelemetryBurstTargetBytes = 768u" in uno and "usb_critical_queue" in uno,
-     "PC transport uses compact binary data frames and event-based ASCII control"),
+     "UNO R4 uses one cooperative runtime without Zephyr locks"),
+    ("PcBinaryProtocol.h" in uno and
+     "encodeTelemetryFrame" in uno and "kTelemetryQueueDepth = 8" in uno and
+     "test_capture_buffer" not in uno and "kTestCaptureMaxSamples" not in uno and
+     "usb_critical_queue" in uno,
+     "PC transport uses live compact telemetry with bounded R4 memory"),
     ("standalone_test_controller" in uno and "START_TEST" in uno and
      "TEST_COMPLETE" in uno and "CONTROL_CMD" not in standalone_test and
      "Serial" not in motor_backend,
-     "UNO Q keeps behavior while profile and backend responsibilities are isolated"),
+     "UNO R4 keeps behavior while profile and backend responsibilities are isolated"),
     ("FIRST_COMMAND_TIMEOUT_MS" in mks and
      "command_watchdog_armed" in mks and
      "latched_fault_command_age_ms" in mks,

@@ -1,34 +1,12 @@
-UNO R4 PORT NOTES
-=================
+UNO R4 WIFI PORT — IMPLEMENTED NOTES
 
-Υποστήριξη λογισμικού
-- Το ίδιο gateway sketch κάνει compile-time επιλογή board.
-- UNO Q: Serial3 στα SCL/SDA pins που έχουν ήδη δοκιμαστεί.
-- UNO R4 WiFi: Serial2 στα D1/TX και D0/RX.
-- UNO R4 Minima: Serial1 στα D1/TX και D0/RX.
-
-Τι δεν αλλάζει
-- PC GUI και USB ASCII protocol.
-- BinaryLinkProtocol.h.
-- Baud rate 230400, 8N1.
-- MKS firmware, MKS pins GPIO23 RX / GPIO5 TX.
-- 100 Hz control command, telemetry, ACK/retry και safety timeouts.
-
-Τι αλλάζει πρακτικά
-1. Επιλέγεις το αντίστοιχο UNO R4 board στο Arduino IDE.
-2. Συνδέεις D1/TX -> level shifter ή resistor divider -> MKS GPIO23/RX.
-3. Συνδέεις D0/RX <- MKS GPIO5/TX μέσω κατάλληλης μετατροπής επιπέδων.
-4. Συνδέεις κοινό GND.
-
-Κρίσιμο hardware σημείο
-- Τα UNO R4 GPIO λειτουργούν στα 5 V.
-- Η MKS ESP32 UART είναι 3.3 V.
-- Δεν συνδέουμε απευθείας το R4 TX στη MKS RX χωρίς level conversion.
-- Προτιμάται κανονικός logic-level shifter. Ένας σωστά υπολογισμένος divider
-  μπορεί να χρησιμοποιηθεί μόνο στη διαδρομή R4 TX -> MKS RX.
-
-Σημαντικό
-- Δεν έγινε πραγματικό UNO R4 board-package compile ή hardware test σε αυτό το περιβάλλον.
-- Έγινε strict host compile και για UNO R4 WiFi και για UNO R4 Minima.
-- Το Renesas core χρησιμοποιεί 512-byte UART buffers, αλλά το protocol δεν
-  βασίζεται σε αυτό: κάθε embedded frame παραμένει <= 50 bytes.
+- Gateway board support: UNO R4 WiFi only.
+- PC link: `Serial` μέσω USB-C.
+- MKS link: `Serial1` στα D1/TX και D0/RX, 230400 baud.
+- UNO Q / Zephyr branches αφαιρέθηκαν.
+- UNO R4 Minima support αφαιρέθηκε.
+- Το firmware-side 6000-sample capture (~114 kB) αφαιρέθηκε.
+- Test telemetry μεταδίδεται live με bounded queue 8 samples.
+- Critical ASCII queue μειώθηκε σε 8 records.
+- Το cooperative loop εξυπηρετεί το MKS πριν και μετά το PC input και πριν το USB output.
+- Το MKS firmware και το binary R4–MKS protocol δεν άλλαξαν λειτουργικά.

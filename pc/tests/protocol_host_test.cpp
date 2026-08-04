@@ -15,7 +15,7 @@ class MockPort {
 
 int main() {
   using namespace binary_link;
-  static_assert(kMaxWireFrameSize <= 64, "wire frame exceeds UNO Q RX buffer");
+  static_assert(kMaxWireFrameSize <= 64, "wire frame exceeds bounded UART size");
 
   const uint8_t vector[] = {'1','2','3','4','5','6','7','8','9'};
   assert(crc16CcittFalse(vector, sizeof(vector)) == 0x29B1u);

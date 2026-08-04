@@ -1,77 +1,42 @@
-# UNO Q → MKS Deterministic Current Runtime V3
+# UNO R4 WiFi → MKS Deterministic Current Runtime V3
 
-## Τι κάνει
+## Ρόλοι
 
-Το PC ορίζει τις παραμέτρους και ζητά την έναρξη ενός test.
-Η UNO Q εκτελεί μόνη της:
+- **PC / GUI:** στέλνει commands, εμφανίζει και αποθηκεύει telemetry.
+- **UNO R4 WiFi:** εκτελεί το standalone test profile, επιβλέπει PC/MKS communication και προωθεί το current target.
+- **MKS ESP32:** εκτελεί SimpleFOC, current control, encoder/current sensing και τελικό motor enable/disable.
 
-`RAMP UP → HOLD → RAMP DOWN → ZERO`
-
-Η MKS εφαρμόζει το Iq μέσω SimpleFOC και επιβλέπει το hardware.
-
-## Λειτουργικά blocks
+## Συνδέσεις
 
 ```text
-PC / GUI
-  └─ ρυθμίσεις, START/ABORT/STOP, logs, plots
-       │ USB ASCII
-UNO Q
-  ├─ USB service: εντολές και έξοδος προς GUI
-  └─ MKS link task: 100 Hz control, test state machine, watchdogs
-       │ binary COBS + CRC16, 230400 baud
-MKS ESP32
-  └─ encoder, current sensing, FOC, PI, enable/disable, τελικό watchdog
+PC ← USB-C → UNO R4 WiFi
+UNO R4 D1/TX → level shifter → MKS GPIO23/RX
+UNO R4 D0/RX ← level shifter ← MKS GPIO5/TX
+GND ↔ GND
 ```
 
-### PC / GUI
-- Στέλνει τις παραμέτρους του test μία φορά στο `START_TEST`.
-- Το Iq ceiling ορίζεται στο ENABLE· κάθε test μπορεί να ζητήσει ίσο ή χαμηλότερο Iq limit.
-- Δεν παράγει Iq samples κατά το test.
-- Στέλνει μόνο ανεξάρτητο session keepalive όσο ο κινητήρας είναι enabled.
-- Το keepalive τρέχει σε background thread και δεν εξαρτάται από drawing/plots.
-- Αν χαθεί όλη η PC/USB σύνδεση για πάνω από 1 s, η UNO Q ζητά safe STOP.
+Στον κώδικα:
 
-### UNO Q
-- Ένα high-priority task είναι ο μοναδικός ιδιοκτήτης του `Serial3` προς MKS.
-- Στέλνει `CONTROL_CMD` κάθε 10 ms, ανεξάρτητα από USB και GUI.
-- Εκτελεί το timed test και το slew.
-- STOP έχει προτεραιότητα από κανονικές εντολές.
-- ACK/fault/events μπαίνουν σε μικρή FIFO.
-- Από telemetry κρατιέται μόνο το νεότερο sample όταν το USB καθυστερεί.
+```cpp
+Serial.begin(115200);   // USB-C προς PC
+Serial1.begin(230400);  // D1/D0 προς MKS
+```
 
-### MKS
-- Κρατά SimpleFOC, current PI, AS5600, current sensing και outputs.
-- Στο enable περιμένει το πρώτο valid control command έως 500 ms.
-- Μετά το πρώτο command, κάνει safe disable αν χαθούν commands για πάνω από 200 ms.
-- Το πραγματικό command age αποθηκεύεται στο fault snapshot.
-- Startup missed ticks ξεχωρίζουν από runtime missed ticks.
+## Αλλαγή R4 migration
 
-## Κανονική σειρά
+Το παλιό firmware trace buffer των περίπου 114 kB αφαιρέθηκε. Τα test samples μεταδίδονται live προς το PC μέσα από μικρή bounded queue. Το GUI workflow, το MKS binary protocol, το 100 Hz command stream και τα safety watchdogs παραμένουν.
 
-1. Connect και safe synchronization.
-2. Configuration και FOC initialization.
-3. Το init τελειώνει με motor disabled.
-4. Enable στο `Iq = 0`.
-5. START TEST με effort, slew, Iq limit και hold duration.
-   Το `TEST_STARTED` ανακοινώνεται μόνο όταν σταλεί επιτυχώς το πρώτο control frame του test.
-6. Η UNO Q εκτελεί ramp-up, hold, ramp-down και zero.
-7. Τα plots τρέχουν μόνο από `TEST_STARTED` έως `TEST_COMPLETE/ABORTED`.
-8. STOP/fault οδηγεί σε άμεσο zero + disable.
+## Upload
 
-## Ασφαλή defaults
+1. Arduino IDE: επίλεξε **Arduino UNO R4 WiFi**.
+2. Άνοιξε `firmware/UNOR4_WIFI_MKS_GATEWAY/UNOR4_WIFI_MKS_GATEWAY.ino`.
+3. Verify και upload.
+4. Το MKS firmware παραμένει στο `firmware/MKS_UART_SLAVE_STEP1/`.
 
-- Motor output disabled στο boot.
-- FOC period default/minimum: 500 µs.
-- Effort default: 0.
-- Hold duration αφορά μόνο τον χρόνο στον στόχο.
-- Telemetry δεν μπορεί να καθυστερήσει το 100 Hz control.
-- Το binary framing και τα υπάρχοντα telemetry fields διατηρούνται.
+## Safe defaults
 
-## Εκτέλεση
-
-1. `00_INSTALL.bat`
-2. `02_RUN_TESTS.bat`
-3. Upload MKS firmware.
-4. Upload UNO Q gateway firmware.
-5. `01_RUN_GUI.bat`
-6. Ακολούθησε το `HARDWARE_TEST_ORDER_GR.txt`.
+- Motor disabled στο boot.
+- Default effort: `0.0`.
+- Enable μόνο μετά από CONFIG + INIT_FOC.
+- PC timeout ή MKS link timeout οδηγεί σε STOP/DISABLE.
+- Δεν υπάρχει automatic re-enable.

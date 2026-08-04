@@ -16,7 +16,7 @@ class GatewayRuntimeLogicTests(unittest.TestCase):
             executable = Path(temporary) / "gateway_runtime_logic_test"
             command = [
                 "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
-                "-I", str(ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1"),
+                "-I", str(ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY"),
                 str(ROOT / "pc" / "tests" / "gateway_runtime_logic_test.cpp"),
                 "-o", str(executable),
             ]

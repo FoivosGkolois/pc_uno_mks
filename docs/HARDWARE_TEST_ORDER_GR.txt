@@ -1,77 +1,45 @@
-HARDWARE TEST ORDER — V3 DETERMINISTIC RUNTIME
-==============================================
+UNO R4 WIFI + MKS — HARDWARE TEST ORDER
 
-Προϋποθέσεις
-- Χρησιμοποίησε UNO Q, όχι UNO R4.
-- Κινητήρας μηχανικά ασφαλισμένος και ελεύθερος για alignment.
-- Τροφοδοσία MKS 24 V και κοινό GND.
-- UNO Q TX D21/SCL -> MKS GPIO23 RX.
-- UNO Q RX D20/SDA <- MKS GPIO5 TX.
-- Κλειστά Arduino Serial Monitors.
+0. SAFETY
+- Μοτέρ χωρίς μηχανικό φορτίο στην πρώτη δοκιμή.
+- Τροφοδοσία μοτέρ OFF κατά τον έλεγχο καλωδίωσης.
+- Default effort = 0.0.
 
-A. Compile / upload χωρίς ενεργό test
-1. Τρέξε `02_RUN_TESTS.bat`.
-2. Verify και upload πρώτα MKS, μετά UNO Q.
-3. Μην αυξήσεις το current limit αν οποιοδήποτε sketch δεν κάνει clean compile.
+1. ΚΑΛΩΔΙΩΣΗ
+- PC -> UNO R4 WiFi μέσω USB-C.
+- UNO R4 D1/TX -> level shifter -> MKS GPIO23/RX.
+- UNO R4 D0/RX <- level shifter <- MKS GPIO5/TX.
+- Κοινό GND.
+- Μην οδηγήσεις MKS RX απευθείας με 5 V TX από το R4.
 
-B. Connect / initialization
-1. Άνοιξε το GUI και διάλεξε την COM του UNO Q.
-2. Connect.
-3. Αναμενόμενη ροή:
-   SAFE STATE CONFIRMED -> MKS LINK OK -> CONNECTED / SAFE IDLE.
-4. Ρυθμίσεις πρώτης δοκιμής:
-   - FOC period: 500 us
-   - Telemetry: 50 ms
-5. APPLY CONFIG + INITIALIZE FOC.
-6. Αναμενόμενα:
-   INIT_STARTED -> sparse INIT_PROGRESS -> INIT_RESULT PASS.
-7. Τελική κατάσταση: FOC INITIALIZED — MOTOR DISABLED.
+2. FIRMWARE
+- Upload το υπάρχον MKS firmware.
+- Board: Arduino UNO R4 WiFi.
+- Upload `firmware/UNOR4_WIFI_MKS_GATEWAY/UNOR4_WIFI_MKS_GATEWAY.ino`.
 
-C. Enable-only test
-1. Effort = 0.0.
-2. User Iq limit = 0.10 A.
-3. Iq slew = 0.10 A/s.
-4. ENABLE MOTOR AT ZERO.
-5. Άφησέ το enabled για 30 s χωρίς άλλο χειρισμό.
-6. Πρέπει:
-   - να μην εμφανιστεί COMMAND_TIMEOUT,
-   - target Iq να μείνει 0,
-   - max_control_gap_us να παραμένει πολύ κάτω από 200000 us,
-   - runtime missed_ticks να μην αυξάνεται συνεχώς.
-7. DISABLE MOTOR και περίμενε επιβεβαίωση.
+3. SAFE CONNECTION
+- Άνοιξε το GUI και επίλεξε την COM του UNO R4.
+- CONNECT / RESET_SESSION.
+- Επιβεβαίωσε board=UNO_R4_WIFI και link=SERIAL1_D1_TX_D0_RX.
+- Το motor πρέπει να παραμένει disabled.
 
-D. Πρώτο timed test
-1. Effort = +0.20.
-2. User Iq limit = 0.10 A.
-3. Slew = 0.10 A/s.
-4. Hold duration = 1.5 s.
-5. ENABLE MOTOR AT ZERO.
-6. START TIMED TEST. Το test στέλνει ξανά effort, duration, Iq limit και slew στην UNO Q.
-   Το test Iq limit πρέπει να είναι <= από το ceiling που δόθηκε στο ENABLE.
-7. Αναμενόμενα events:
-   TEST_STARTED -> TEST_HOLD_STARTED -> TEST_RAMP_DOWN_STARTED -> TEST_COMPLETE.
-8. Η διάρκεια 1.5 s μετρά μόνο στο HOLD.
-9. Το target πρέπει να ακολουθεί ramp up -> hold -> ramp down -> zero.
-10. Τα plots πρέπει να ξεκινούν στο TEST_STARTED και να σταματούν στο τέλος.
-11. Το Events tab δεν πρέπει να γεμίζει με SAMPLE γραμμές.
+4. INITIALIZATION
+- CONFIG_INIT.
+- INIT_FOC.
+- Επιβεβαίωσε READY / MOTOR DISABLED.
 
-E. Abort test
-1. Ξεκίνα ξανά το ίδιο test.
-2. Στη μέση πάτησε ABORT TEST — RAMP TO ZERO.
-3. Πρέπει να γίνει ελεγχόμενο ramp-down και TEST_ABORTED.
-4. Μετά πάτησε DISABLE MOTOR.
+5. ENABLE AT ZERO
+- ENABLE.
+- Επιβεβαίωσε target zero πριν από οποιοδήποτε test.
+- Παρακολούθησε telemetry για τουλάχιστον 60 s.
 
-F. Fault injection
-1. Με motor enabled στο zero, αποσύνδεσε προσωρινά UNO Q TX -> MKS RX.
-2. Η MKS πρέπει να κάνει COMMAND_TIMEOUT περίπου μετά από 200 ms από το τελευταίο command.
-3. Το fault event πρέπει να δείχνει πραγματικό command age, όχι 0.
-4. Επανέφερε το καλώδιο, κάνε STOP και μετά RESET LATCHED FAULT με motor disabled.
-5. Κλείσιμο/τερματισμός ολόκληρου του GUI process ενώ enabled:
-   η UNO Q πρέπει να ζητήσει safe STOP περίπου μετά από 1 s.
+6. LOW-EFFORT TEST
+- Βάλε μικρό effort και χαμηλό επιβεβαιωμένο current limit.
+- START TIMED TEST.
+- Έλεγξε direction, target/measured Iq και dropped samples.
+- Πάτησε STOP και επιβεβαίωσε άμεσο disable.
 
-Κριτήρια αποδοχής πριν αυξηθεί το Iq
-- Καμία CRC/COBS/format/overflow αστοχία σε 60 s.
-- Καμία ανεξήγητη αύξηση runtime missed ticks.
-- Καμία ψευδής PC ή MKS timeout.
-- STOP επιβεβαιώνεται.
-- Το test ολοκληρώνεται στον σωστό στόχο, για σωστό HOLD χρόνο, και επιστρέφει στο zero.
+7. FAULT TESTS
+- Με enable at zero, αποσύνδεσε προσωρινά R4 TX -> MKS RX: το MKS watchdog πρέπει να κόψει output.
+- Αποσύνδεσε το PC USB: το R4 πρέπει να ζητήσει STOP μετά το PC timeout.
+- Μετά από fault δεν πρέπει να υπάρξει automatic re-enable.

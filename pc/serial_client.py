@@ -39,7 +39,7 @@ class SerialClient:
 
     def connect(self, port: str, baud: int = 115200) -> None:
         if not port:
-            raise ValueError("Select the UNO Q serial port")
+            raise ValueError("Select the UNO R4 WiFi serial port")
         self.disconnect()
         self.serial = serial.Serial(
             port=port,

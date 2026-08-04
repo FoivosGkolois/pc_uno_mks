@@ -64,7 +64,7 @@ class ScrollableFrame(ttk.Frame):
 class RuntimeApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("UNO Q → MKS Deterministic Current Runtime — V3")
+        self.title("UNO R4 WiFi → MKS Deterministic Current Runtime — V3")
         self.configure(bg=BG)
         self._fit_to_screen()
 
@@ -162,7 +162,7 @@ class RuntimeApp(tk.Tk):
         top.grid(row=0, column=0, sticky="ew", padx=10, pady=8)
         top.columnconfigure(8, weight=1)
 
-        ttk.Label(top, text="UNO Q USB port").grid(row=0, column=0)
+        ttk.Label(top, text="UNO R4 WiFi USB port").grid(row=0, column=0)
         self.port_combo = ttk.Combobox(top, width=18, state="readonly")
         self.port_combo.grid(row=0, column=1, padx=5)
         ttk.Button(top, text="Refresh", command=self.refresh_ports).grid(row=0, column=2, padx=4)
@@ -273,7 +273,7 @@ class RuntimeApp(tk.Tk):
         )
         ttk.Label(
             manual,
-            text="The PC sends the test parameters once. UNO Q runs ramp-up, hold and ramp-down "
+            text="The PC sends the test parameters once. UNO R4 runs ramp-up, hold and ramp-down "
                  "and sends bounded Iq commands to MKS at 100 Hz.",
             style="Muted.TLabel", wraplength=390,
         ).grid(row=12, column=0, columnspan=2, sticky="w", padx=6, pady=(0, 7))
@@ -571,7 +571,7 @@ class RuntimeApp(tk.Tk):
                     f"Fault is active: {self.fault}. Use RESET LATCHED FAULT first."
                 )
             self._save_current_config()
-            # Start the session heartbeat before ENABLE is sent so the UNO Q
+            # Start the session heartbeat before ENABLE is sent so the UNO R4
             # supervisor is covered during ENABLE_PENDING as well as ENABLED.
             self.client.set_keepalive_enabled(True)
             self._send(
@@ -774,7 +774,7 @@ class RuntimeApp(tk.Tk):
         parsed = parse_line(line)
 
         # Before RESET_SESSION is acknowledged, bytes can still belong to a
-        # previous USB session or to the UNO Q boot banner. They must not enter
+        # previous USB session or to the UNO R4 boot banner. They must not enter
         # the new run's telemetry logs or sequence counters. ACK/NACK and the
         # readable handshake/status records are still accepted so synchronization
         # can complete normally.

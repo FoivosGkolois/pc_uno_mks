@@ -38,7 +38,7 @@ constexpr uint8_t kEventPayloadSize = 4;
 constexpr uint8_t kLinkDiagnosticsPayloadSize = 16;
 
 static_assert(kMaxWireFrameSize <= 64,
-              "Internal UART frame must fit the 64-byte UNO Q core RX buffer");
+              "Internal UART frame remains bounded to 64 bytes");
 
 // Requests 0x01..0x3F, responses/events 0x80..0xBF.
 enum class MessageType : uint8_t {

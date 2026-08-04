@@ -1,0 +1,25 @@
+VALIDATION RESULTS
+==================
+
+PASS
+- Python/C++ regression suite: 84/84 tests passed.
+- Static safety/architecture checks: all passed.
+- Strict host C++ compile of the UNO R4 gateway translation unit: passed with -Wall -Wextra -Werror.
+- UNO R4 and MKS BinaryLinkProtocol.h: byte-identical.
+- Host-side BSS estimate after removal of the capture buffer: approximately 4.9 kB.
+
+NOT RUN IN THIS ENVIRONMENT
+- Real arduino-cli compile with the Arduino Renesas UNO R4 WiFi board package.
+- Physical upload or hardware test.
+
+REQUIRED USER CHECKS
+1. Arduino IDE Verify for Arduino UNO R4 WiFi.
+2. Upload and confirm motor remains disabled at boot.
+3. USB GUI connection.
+4. Serial1 D1/D0 communication with MKS through level shifting and common GND.
+5. CONFIG and INIT_FOC.
+6. ENABLE at zero effort.
+7. 60 seconds telemetry at zero; check drops/malformed lines/watchdogs.
+8. Very low unloaded effort test.
+9. STOP test.
+10. PC disconnect and R4-MKS UART disconnect safety tests.

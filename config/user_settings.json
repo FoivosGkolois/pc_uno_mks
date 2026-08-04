@@ -10,7 +10,7 @@
   "p_d": 100.0,
   "i_d": 20.0,
   "tf_d_s": 0.03,
-  "effort": 1.0,
+  "effort": 0.0,
   "test_duration_s": 3.0,
   "iq_limit_a": 3.6,
   "current_slew_a_s": 8.0,

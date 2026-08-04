@@ -6,12 +6,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-UNO_PATH = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "UNOQ_UART_MASTER_STEP1.ino"
+UNO_PATH = ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "UNOR4_WIFI_MKS_GATEWAY.ino"
 MKS_PATH = ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "MKS_UART_SLAVE_STEP1.ino"
-UNO_HEADER_PATH = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "BinaryLinkProtocol.h"
+UNO_HEADER_PATH = ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "BinaryLinkProtocol.h"
 MKS_HEADER_PATH = ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "BinaryLinkProtocol.h"
-STANDALONE_TEST_PATH = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "StandaloneTestController.h"
-MOTOR_BACKEND_PATH = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "MksMotorBackend.h"
+STANDALONE_TEST_PATH = ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "StandaloneTestController.h"
+MOTOR_BACKEND_PATH = ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "MksMotorBackend.h"
 UNO = UNO_PATH.read_text(encoding="utf-8")
 MKS = MKS_PATH.read_text(encoding="utf-8")
 HEADER = UNO_HEADER_PATH.read_text(encoding="utf-8")
@@ -42,7 +42,7 @@ class FirmwareInvariantTests(unittest.TestCase):
             hashlib.sha256(MKS_HEADER_PATH.read_bytes()).digest(),
         )
 
-    def test_binary_frame_fits_unoq_default_buffer(self):
+    def test_binary_frame_fits_bounded_uart_buffer(self):
         self.assertIn("kMaxWireFrameSize <= 64", HEADER)
         self.assertIn("COBS", HEADER)
         self.assertIn("crc16CcittFalse", HEADER)
@@ -111,7 +111,7 @@ class FirmwareInvariantTests(unittest.TestCase):
         self.assertNotIn("MessageType::STATUS", UNO)
         self.assertNotIn("MessageType::STATUS", MKS)
         self.assertIn("LINK_DIAGNOSTICS_REQ", HEADER)
-        self.assertIn("requestLinkDiagnosticsAtTestEnd();", body(UNO, "finishTestCapture"))
+        self.assertIn("requestLinkDiagnosticsAtTestEnd();", body(UNO, "finishTestStream"))
         communication = body(MKS, "communicationTask")
         self.assertNotIn("last_diagnostics_ms", communication)
         self.assertNotIn("sendLinkDiagnostics", communication)
@@ -120,15 +120,16 @@ class FirmwareInvariantTests(unittest.TestCase):
 
     def test_usb_transport_is_compact_event_driven_and_command_first(self):
         self.assertIn('#include "PcBinaryProtocol.h"', UNO)
-        self.assertIn("encodeTelemetryBurst", UNO)
-        self.assertIn("kUsbTelemetryBurstTargetBytes = 768u", UNO)
-        self.assertIn("kUsbTelemetryBurstMinSamples = 40u", UNO)
+        self.assertIn("encodeTelemetryFrame", UNO)
+        self.assertIn("kTelemetryQueueDepth = 8", UNO)
         self.assertIn("encodeLinkDiagnosticsFrame", UNO)
-        self.assertNotIn("kUsbTelemetryQueueDepth", UNO)
+        self.assertNotIn("test_capture_buffer", UNO)
+        self.assertNotIn("kTestCaptureMaxSamples", UNO)
         telemetry = body(UNO, "handleTelemetry")
-        self.assertIn("intentionally not streamed", telemetry)
+        self.assertIn("enqueueTelemetrySample", telemetry)
         loop = body(UNO, "loop")
-        self.assertLess(loop.index("pollUsb();"), loop.index("serviceUsbOutput();"))
+        self.assertLess(loop.index("linkServiceStep();"), loop.index("pollUsb();"))
+        self.assertLess(loop.rindex("linkServiceStep();"), loop.index("serviceUsbOutput();"))
         usb = body(UNO, "serviceUsbOutput")
         for forbidden in ("delay(", "flush(", "while ("):
             self.assertNotIn(forbidden, usb)

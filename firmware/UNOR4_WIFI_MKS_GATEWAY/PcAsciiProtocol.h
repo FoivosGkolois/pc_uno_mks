@@ -8,8 +8,7 @@
 
 namespace pc_ascii {
 
-// Maximum wire-frame size used by both boards. The UNO Q may use a larger
-// local receive buffer without changing the wire protocol.
+// Maximum PC command-line size. The wire format is unchanged.
 constexpr size_t kLineCapacity = 384;
 
 inline uint16_t crc16CcittFalse(const uint8_t* data, size_t length) {

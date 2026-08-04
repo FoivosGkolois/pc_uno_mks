@@ -17,7 +17,7 @@ class CppProtocolTests(unittest.TestCase):
             command = [
                 "g++", "-std=c++17",
                 "-I", str(ROOT / "pc" / "tests" / "stubs"),
-                "-I", str(ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1"),
+                "-I", str(ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY"),
                 str(ROOT / "pc" / "tests" / "protocol_host_test.cpp"),
                 "-o", str(executable),
             ]

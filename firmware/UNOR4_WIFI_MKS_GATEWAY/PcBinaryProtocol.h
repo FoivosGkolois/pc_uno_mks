@@ -7,7 +7,7 @@
 
 #include "BinaryLinkProtocol.h"
 
-// Compact UNO Q -> PC monitoring transport.
+// Compact UNO R4 WiFi -> PC monitoring transport.
 // Mixed with the existing newline-delimited ASCII command/event stream:
 //   0x00 | 0xA5 | COBS(version | type | frame_seq | payload_len | payload | CRC16) | 0x00
 // The leading marker makes the binary frame unambiguous inside the mixed USB stream.

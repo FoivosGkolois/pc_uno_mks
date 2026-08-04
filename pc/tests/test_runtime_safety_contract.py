@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MKS = (ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "MKS_UART_SLAVE_STEP1.ino").read_text(encoding="utf-8")
-UNO = (ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "UNOQ_UART_MASTER_STEP1.ino").read_text(encoding="utf-8")
+UNO = (ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "UNOR4_WIFI_MKS_GATEWAY.ino").read_text(encoding="utf-8")
 APP = (ROOT / "pc" / "app.py").read_text(encoding="utf-8")
 SERIAL_CLIENT = (ROOT / "pc" / "serial_client.py").read_text(encoding="utf-8")
 CONFIG_MODEL = (ROOT / "pc" / "config_model.py").read_text(encoding="utf-8")

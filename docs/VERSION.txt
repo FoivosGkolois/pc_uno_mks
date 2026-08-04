@@ -1,6 +1,8 @@
-UNOQ_MKS_GUI_RUNTIME_V3_DETERMINISTIC
-Version: 3.0.1
-Baseline: UNOQ_MKS_GUI_RUNTIME_V2_BINARY_LINK_FULL(1).zip
-Reference only: V10_MKS_TOOL(9).zip for ramp/hold/ramp-down behavior
-Architecture: PC ASCII / deterministic UNO Q link task / COBS+CRC16 UART / MKS SimpleFOC
-Generated: 2026-08-02
+UNOR4_WIFI_MKS_GUI_RUNTIME_V3_MIGRATION_PATCH1
+
+Baseline commit: 56f289e
+Gateway board: Arduino UNO R4 WiFi only
+PC transport: USB Serial
+MKS transport: Serial1 D1/TX + D0/RX, COBS+CRC16 binary V2
+Telemetry: live compact binary frames, bounded queue
+Motor controller: unchanged MKS SimpleFOC firmware

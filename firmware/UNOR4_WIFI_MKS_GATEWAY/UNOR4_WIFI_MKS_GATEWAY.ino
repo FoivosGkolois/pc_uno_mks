@@ -5,55 +5,32 @@
 #include "StandaloneTestController.h"
 #include "MksMotorBackend.h"
 
-#if defined(ARDUINO_UNO_Q) && !defined(GATEWAY_HOST_TEST)
-#include <zephyr/kernel.h>
-#endif
-
 /*
-  UNO Q / UNO R4 gateway for the V10-style PC GUI.
+  Arduino UNO R4 WiFi gateway for the standalone PC GUI.
 
   PC <-> gateway:
-    Newline-delimited ASCII. Commands/events remain readable; 100 Hz
-    telemetry uses compact positional T/L records with fixed field order.
+    USB Serial carries newline-delimited ASCII commands/events plus compact
+    binary telemetry frames.
 
   Gateway <-> MKS:
-    Compact binary COBS frames with CRC16 and explicit serialization.
-    Every complete internal wire frame is <= 50 bytes and therefore fits the
-    64-byte default UNO Q Zephyr serial ring buffer.
+    Serial1 on D1/TX and D0/RX carries compact COBS+CRC16 binary frames.
 
   Ownership:
-    - StandaloneTestController owns only the local ramp/hold/ramp-down profile.
-    - MksMotorBackend owns the single effort input and deterministic current-target shaping.
+    - StandaloneTestController owns the existing ramp/hold/ramp-down profile.
+    - MksMotorBackend owns the single normalized effort input and current shaping.
     - Gateway transport owns PC session, acknowledgements and safety timeout.
     - MKS owns SimpleFOC, current control, encoder and hardware output.
-    - Initialization is event based. No STATUS polling occurs during alignment.
     - Runtime CONTROL_CMD is sent at 100 Hz and doubles as the MKS heartbeat.
 */
 
-#if defined(ARDUINO_UNO_Q)
-  #define GATEWAY_LINK_SERIAL Serial3
-  constexpr const char* kGatewayBoardName = "UNO_Q";
-  constexpr const char* kGatewayLinkName = "SERIAL3_SCL_D21_TX_SDA_D20_RX";
-  #ifdef CONFIG_ARDUINO_API_SERIAL_BUFFER_SIZE
-    constexpr int32_t kGatewayCoreRxBuffer = CONFIG_ARDUINO_API_SERIAL_BUFFER_SIZE;
-  #else
-    constexpr int32_t kGatewayCoreRxBuffer = 64;
-  #endif
-#elif defined(ARDUINO_UNOR4_WIFI)
-  // UNO R4 WiFi maps the exposed D1/TX + D0/RX header UART to Serial2.
-  #define GATEWAY_LINK_SERIAL Serial2
-  constexpr const char* kGatewayBoardName = "UNO_R4_WIFI";
-  constexpr const char* kGatewayLinkName = "SERIAL2_D1_TX_D0_RX";
-  constexpr int32_t kGatewayCoreRxBuffer = 512;
-#elif defined(ARDUINO_UNOR4_MINIMA)
-  // UNO R4 Minima maps the exposed D1/TX + D0/RX header UART to Serial1.
-  #define GATEWAY_LINK_SERIAL Serial1
-  constexpr const char* kGatewayBoardName = "UNO_R4_MINIMA";
-  constexpr const char* kGatewayLinkName = "SERIAL1_D1_TX_D0_RX";
-  constexpr int32_t kGatewayCoreRxBuffer = 512;
-#else
-  #error "Supported gateway boards: Arduino UNO Q, UNO R4 WiFi, UNO R4 Minima"
+#if !defined(ARDUINO_UNOR4_WIFI) && !defined(GATEWAY_HOST_TEST)
+  #error "This gateway firmware supports Arduino UNO R4 WiFi only"
 #endif
+
+#define GATEWAY_LINK_SERIAL Serial1
+constexpr const char* kGatewayBoardName = "UNO_R4_WIFI";
+constexpr const char* kGatewayLinkName = "SERIAL1_D1_TX_D0_RX";
+constexpr int32_t kGatewayCoreRxBuffer = 512;
 
 namespace {
 using binary_link::AckDetail;
@@ -81,15 +58,10 @@ constexpr uint32_t kPriorityStopRetryMs = 100;
 constexpr uint8_t kPriorityStopMaxAttempts = 5;
 constexpr uint32_t kMinTestDurationMs = 200;
 constexpr uint32_t kMaxTestDurationMs = 60000;
-constexpr size_t kUsbCriticalQueueDepth = 32;
-// PC transport writes are intentionally aggregated. 1024 bytes is the
-// application-side ceiling; normal telemetry bursts target 3/4 of it so the
-// routed Serial path receives substantial writes without using the full buffer.
-constexpr size_t kUsbTxBatchCapacity = 1024u;
-constexpr size_t kUsbTelemetryBurstTargetBytes = 768u;
-constexpr size_t kUsbTelemetryBurstMinSamples = 40u;
-constexpr size_t kTestCaptureMaxSamples = 6000;  // 60 s at 100 Hz
-constexpr uint32_t kTestCaptureZeroWaitMs = 250;
+constexpr size_t kUsbCriticalQueueDepth = 8;
+constexpr size_t kUsbTxCapacity = pc_ascii::kLineCapacity;
+constexpr size_t kTelemetryQueueDepth = 8;
+constexpr uint32_t kTestStreamZeroWaitMs = 250;
 constexpr size_t kPcCommandQueueDepth = 8;
 constexpr size_t kLinkRxByteBudget = 256;
 constexpr size_t kUsbRxByteBudget = 128;
@@ -145,13 +117,13 @@ struct UsbLine {
 };
 
 struct UsbTxState {
-  uint8_t bytes[kUsbTxBatchCapacity]{};
+  uint8_t bytes[kUsbTxCapacity]{};
   uint16_t length = 0;
   uint16_t offset = 0;
   bool protocol_frame = false;
 };
 
-struct __attribute__((packed)) TestCaptureSample {
+struct __attribute__((packed)) TelemetrySample {
   uint16_t mks_sequence = 0;
   uint32_t timestamp_ms = 0;
   int16_t target_ma = 0;
@@ -162,9 +134,7 @@ struct __attribute__((packed)) TestCaptureSample {
   uint16_t last_control_sequence = 0;
 };
 
-static_assert(sizeof(TestCaptureSample) == 19, "Unexpected test capture sample size");
-static_assert(kTestCaptureMaxSamples * sizeof(TestCaptureSample) <= 114000,
-              "Test capture buffer exceeds the intended 114 kB RAM budget");
+static_assert(sizeof(TelemetrySample) == 19, "Unexpected telemetry sample size");
 
 struct MksLinkDiagnostics {
   bool valid = false;
@@ -200,24 +170,24 @@ size_t usb_critical_head = 0;
 size_t usb_critical_tail = 0;
 size_t usb_critical_count = 0;
 
-TestCaptureSample test_capture_buffer[kTestCaptureMaxSamples];
-size_t test_capture_count = 0;
-size_t test_dump_index = 0;
-bool test_capture_active = false;
-bool test_dump_active = false;
-bool test_capture_overflow = false;
-bool test_capture_finish_pending = false;
-bool test_data_begin_sent = false;
+TelemetrySample telemetry_queue[kTelemetryQueueDepth];
+size_t telemetry_head = 0;
+size_t telemetry_tail = 0;
+size_t telemetry_count = 0;
+bool test_stream_active = false;
+bool test_stream_finish_pending = false;
 bool test_data_end_pending = false;
 bool pc_link_diagnostics_pending = false;
-uint32_t test_capture_finish_deadline_ms = 0;
+uint32_t test_stream_finish_deadline_ms = 0;
+uint32_t test_stream_samples = 0;
+uint32_t test_stream_drops = 0;
 
 UsbCommand pc_command_queue[kPcCommandQueueDepth];
 size_t pc_command_head = 0;
 size_t pc_command_tail = 0;
 size_t pc_command_count = 0;
 StopMailbox stop_mailbox;
-volatile uint32_t shared_pc_keepalive_ms = 0;
+uint32_t shared_pc_keepalive_ms = 0;
 
 uint16_t next_sequence = 1;
 uint16_t control_sequence = 1;
@@ -256,15 +226,6 @@ bool mks_telemetry_sequence_seen = false;
 uint32_t mks_telemetry_sequence_gaps = 0;
 MksLinkDiagnostics latest_mks_link_diagnostics;
 UsbTxState usb_tx_state;
-
-#if defined(ARDUINO_UNO_Q) && !defined(GATEWAY_HOST_TEST)
-constexpr size_t kLinkTaskStackBytes = 6144;
-constexpr int kLinkTaskPriority = 2;
-K_THREAD_STACK_DEFINE(link_task_stack, kLinkTaskStackBytes);
-K_MUTEX_DEFINE(shared_mutex);
-struct k_thread link_task_data;
-k_tid_t link_task_id = nullptr;
-#endif
 
 void copySafe(char* destination, size_t capacity, const char* source) {
   if (!pc_ascii::copyText(destination, capacity, source) && capacity > 0) {
@@ -310,21 +271,8 @@ bool modeSendsControl(GatewayMode mode) {
          mode == GatewayMode::STOPPING;
 }
 
-void lockShared() {
-#if defined(ARDUINO_UNO_Q) && !defined(GATEWAY_HOST_TEST)
-  k_mutex_lock(&shared_mutex, K_FOREVER);
-#else
-  noInterrupts();
-#endif
-}
-
-void unlockShared() {
-#if defined(ARDUINO_UNO_Q) && !defined(GATEWAY_HOST_TEST)
-  k_mutex_unlock(&shared_mutex);
-#else
-  interrupts();
-#endif
-}
+void lockShared() {}
+void unlockShared() {}
 
 void updateSharedPcKeepalive() {
   lockShared();
@@ -433,8 +381,9 @@ bool takeUsbCritical(UsbLine& output) {
 }
 
 void clearUsbTelemetryQueue() {
-  // Protocol V2 has no bulk live-telemetry queue. Test samples stay in RAM
-  // until the bounded binary trace transfer begins.
+  telemetry_head = 0;
+  telemetry_tail = 0;
+  telemetry_count = 0;
 }
 
 uint16_t nextPcAsciiSequence() {
@@ -446,200 +395,108 @@ uint16_t nextPcAsciiSequence() {
 void sendUsbEvent(const char* level, const char* name, const char* detail);
 void requestLinkDiagnosticsAtTestEnd();
 
-void resetTestCapture() {
-  lockShared();
-  test_capture_count = 0;
-  test_dump_index = 0;
-  test_capture_active = true;
-  test_dump_active = true;
-  test_capture_overflow = false;
-  test_capture_finish_pending = false;
-  test_data_begin_sent = false;
+void resetTestStream() {
+  clearUsbTelemetryQueue();
+  test_stream_active = true;
+  test_stream_finish_pending = false;
   test_data_end_pending = false;
-  test_capture_finish_deadline_ms = 0;
-  unlockShared();
+  test_stream_finish_deadline_ms = 0;
+  test_stream_samples = 0;
+  test_stream_drops = 0;
 }
 
 void queueTestDataEndEvent() {
-  size_t count = 0;
-  bool overflow = false;
-  lockShared();
-  if (!test_data_end_pending) {
-    unlockShared();
-    return;
-  }
+  if (!test_data_end_pending) return;
   test_data_end_pending = false;
-  test_dump_active = false;
-  count = test_capture_count;
-  overflow = test_capture_overflow;
-  unlockShared();
 
   char detail[96]{};
-  snprintf(detail, sizeof(detail), "COUNT_%lu_OVERFLOW_%d",
-           static_cast<unsigned long>(count), overflow ? 1 : 0);
-  sendUsbEvent(overflow ? "WARN" : "INFO", "TEST_DATA_END", detail);
+  snprintf(detail, sizeof(detail), "COUNT_%lu_DROPPED_%lu",
+           static_cast<unsigned long>(test_stream_samples),
+           static_cast<unsigned long>(test_stream_drops));
+  sendUsbEvent(test_stream_drops == 0 ? "INFO" : "WARN",
+               "TEST_DATA_END", detail);
 }
 
-void finishTestCapture() {
-  bool no_unsent_samples = false;
-  lockShared();
-  test_capture_active = false;
-  test_capture_finish_pending = false;
-  test_capture_finish_deadline_ms = 0;
+void finishTestStream() {
+  test_stream_active = false;
+  test_stream_finish_pending = false;
+  test_stream_finish_deadline_ms = 0;
   test_data_end_pending = true;
-  no_unsent_samples = test_dump_index >= test_capture_count;
-  test_dump_active = !no_unsent_samples;
-  unlockShared();
-
   requestLinkDiagnosticsAtTestEnd();
-
-  // Most of the trace has already streamed during the test. If no tail remains,
-  // close the transfer immediately; otherwise the USB service sends the final
-  // partial burst and then emits TEST_DATA_END.
-  if (no_unsent_samples) queueTestDataEndEvent();
-}
-
-
-void requestTestCaptureFinish() {
-  lockShared();
-  if (test_capture_active) {
-    test_capture_finish_pending = true;
-    test_capture_finish_deadline_ms = millis() + kTestCaptureZeroWaitMs;
-  }
-  unlockShared();
-}
-
-void serviceTestCaptureFinishTimeout() {
-  bool timed_out = false;
-  lockShared();
-  if (test_capture_active && test_capture_finish_pending &&
-      static_cast<int32_t>(millis() - test_capture_finish_deadline_ms) >= 0) {
-    timed_out = true;
-  }
-  unlockShared();
-  if (timed_out) {
-    sendUsbEvent("WARN", "TEST_CAPTURE_ZERO_TIMEOUT",
-                 "TRACE_ENDED_WITHOUT_CONFIRMED_ZERO_SAMPLE");
-    finishTestCapture();
+  if (telemetry_count == 0 && usb_tx_state.length == 0) {
+    queueTestDataEndEvent();
   }
 }
 
-bool appendTestCapture(const TestCaptureSample& sample) {
-  lockShared();
-  if (!test_capture_active) {
-    unlockShared();
-    return false;
+void requestTestStreamFinish() {
+  if (!test_stream_active) return;
+  test_stream_finish_pending = true;
+  test_stream_finish_deadline_ms = millis() + kTestStreamZeroWaitMs;
+}
+
+void serviceTestStreamFinishTimeout() {
+  if (!test_stream_active || !test_stream_finish_pending) return;
+  if (static_cast<int32_t>(millis() - test_stream_finish_deadline_ms) < 0) return;
+  sendUsbEvent("WARN", "TEST_STREAM_ZERO_TIMEOUT",
+               "STREAM_ENDED_WITHOUT_CONFIRMED_ZERO_SAMPLE");
+  finishTestStream();
+}
+
+bool enqueueTelemetrySample(const TelemetrySample& sample) {
+  if (!test_stream_active) return false;
+  if (telemetry_count >= kTelemetryQueueDepth) {
+    telemetry_head = (telemetry_head + 1u) % kTelemetryQueueDepth;
+    --telemetry_count;
+    ++test_stream_drops;
+    ++usb_ascii_frames_dropped;
   }
-  if (test_capture_count >= kTestCaptureMaxSamples) {
-    test_capture_overflow = true;
-    unlockShared();
-    return true;
-  }
-  test_capture_buffer[test_capture_count++] = sample;
-  unlockShared();
+  telemetry_queue[telemetry_tail] = sample;
+  telemetry_tail = (telemetry_tail + 1u) % kTelemetryQueueDepth;
+  ++telemetry_count;
+  ++test_stream_samples;
   return true;
 }
 
-bool encodeTelemetryBurst() {
-  size_t capture_count = 0;
-  size_t dump_index = 0;
-  bool capture_active = false;
-  bool begin_sent = false;
-  bool end_pending = false;
+bool takeTelemetrySample(TelemetrySample& sample) {
+  if (telemetry_count == 0) return false;
+  sample = telemetry_queue[telemetry_head];
+  telemetry_head = (telemetry_head + 1u) % kTelemetryQueueDepth;
+  --telemetry_count;
+  return true;
+}
 
-  lockShared();
-  capture_count = test_capture_count;
-  dump_index = test_dump_index;
-  capture_active = test_capture_active;
-  begin_sent = test_data_begin_sent;
-  end_pending = test_data_end_pending;
-  unlockShared();
+bool encodeTelemetryFrame() {
+  TelemetrySample sample;
+  if (!takeTelemetrySample(sample)) return false;
 
-  const size_t available_samples = capture_count - dump_index;
-  if (available_samples == 0) {
-    if (end_pending) queueTestDataEndEvent();
+  uint8_t payload[pc_binary::kTelemetryPayloadSize]{};
+  Encoder encoder(payload, sizeof(payload));
+  encoder.putU16(sample.mks_sequence);
+  encoder.putU32(sample.timestamp_ms);
+  encoder.putI16(sample.target_ma);
+  encoder.putI16(sample.iq_ma);
+  encoder.putI16(sample.id_ma);
+  encoder.putI32(sample.velocity_mrad_s);
+  encoder.putU8(sample.fault);
+  encoder.putU16(sample.last_control_sequence);
+  if (!encoder.ok()) {
+    ++usb_ascii_frames_dropped;
     return false;
   }
 
-  // While the test is running, wait for a meaningful block. At test end, send
-  // the final partial block immediately. This keeps USB writes large without
-  // delaying the control/UART task or the final plot.
-  if (capture_active && available_samples < kUsbTelemetryBurstMinSamples) {
+  const uint16_t frame_sequence = nextPcAsciiSequence();
+  const size_t length = pc_binary::encodeFrame(
+      pc_binary::FrameType::TELEMETRY, frame_sequence, payload,
+      static_cast<uint8_t>(encoder.size()), usb_tx_state.bytes,
+      sizeof(usb_tx_state.bytes));
+  if (length == 0) {
+    ++usb_ascii_frames_dropped;
     return false;
   }
-
-  if (!begin_sent) {
-    char detail[96]{};
-    snprintf(detail, sizeof(detail), "STREAMING_BLOCKS_TARGET_%lu_BYTES",
-             static_cast<unsigned long>(kUsbTelemetryBurstTargetBytes));
-    sendUsbEvent("INFO", "TEST_DATA_BEGIN", detail);
-    lockShared();
-    test_data_begin_sent = true;
-    unlockShared();
-    return false;
-  }
-
-  size_t write_length = 0;
-  size_t samples_encoded = 0;
-  uint8_t frame_bytes[pc_binary::kMaxWireFrameSize]{};
-
-  while (samples_encoded < available_samples) {
-    const size_t remaining_samples = available_samples - samples_encoded;
-    const uint8_t batch_count = static_cast<uint8_t>(
-        remaining_samples < pc_binary::kTelemetryBatchMaxSamples
-            ? remaining_samples
-            : pc_binary::kTelemetryBatchMaxSamples);
-
-    uint8_t payload[pc_binary::kTelemetryBatchPayloadSize]{};
-    Encoder encoder(payload, sizeof(payload));
-    encoder.putU8(batch_count);
-    for (uint8_t index = 0; index < batch_count; ++index) {
-      const TestCaptureSample& sample =
-          test_capture_buffer[dump_index + samples_encoded + index];
-      encoder.putU16(sample.mks_sequence);
-      encoder.putU32(sample.timestamp_ms);
-      encoder.putI16(sample.target_ma);
-      encoder.putI16(sample.iq_ma);
-      encoder.putI16(sample.id_ma);
-      encoder.putI32(sample.velocity_mrad_s);
-      encoder.putU8(sample.fault);
-      encoder.putU16(sample.last_control_sequence);
-    }
-    if (!encoder.ok()) return false;
-
-    const uint16_t frame_sequence = nextPcAsciiSequence();
-    const size_t frame_length = pc_binary::encodeFrame(
-        pc_binary::FrameType::TELEMETRY_BATCH, frame_sequence, payload,
-        static_cast<uint8_t>(encoder.size()), frame_bytes, sizeof(frame_bytes));
-    if (frame_length == 0) return false;
-
-    if (write_length > 0 &&
-        write_length + frame_length > kUsbTelemetryBurstTargetBytes) {
-      break;
-    }
-    if (write_length + frame_length > sizeof(usb_tx_state.bytes)) break;
-
-    memcpy(usb_tx_state.bytes + write_length, frame_bytes, frame_length);
-    write_length += frame_length;
-    samples_encoded += batch_count;
-    ++usb_ascii_frames_produced;
-  }
-
-  if (write_length == 0 || samples_encoded == 0) return false;
-
-  usb_tx_state.length = static_cast<uint16_t>(write_length);
+  usb_tx_state.length = static_cast<uint16_t>(length);
   usb_tx_state.offset = 0;
   usb_tx_state.protocol_frame = true;
-
-  bool finished_all = false;
-  lockShared();
-  test_dump_index += samples_encoded;
-  finished_all = !test_capture_active && test_dump_index >= test_capture_count;
-  if (finished_all) test_dump_active = false;
-  unlockShared();
-
-  // TEST_DATA_END must be queued only after the final binary burst has been
-  // accepted by Serial.write(). serviceUsbOutput() handles that transition.
+  ++usb_ascii_frames_produced;
   return true;
 }
 
@@ -685,7 +542,6 @@ bool encodeLinkDiagnosticsFrame() {
 bool loadNextUsbRecord() {
   if (usb_tx_state.length != 0) return true;
 
-  // ACK/NACK, STOP confirmations, faults and state events always go first.
   UsbLine line;
   if (takeUsbCritical(line)) {
     const size_t text_length = strnlen(line.text, pc_ascii::kLineCapacity - 1);
@@ -701,18 +557,12 @@ bool loadNextUsbRecord() {
     return true;
   }
 
-  // Full-resolution data is streamed during the test. Existing four-sample CRC
-  // frames are aggregated into one ~768-byte Serial.write() burst, preserving
-  // protocol compatibility while removing the small-write bottleneck.
-  if (encodeTelemetryBurst()) return true;
-
-  // Diagnostics are latest-value/event based, never an accumulating queue.
+  if (encodeTelemetryFrame()) return true;
   return encodeLinkDiagnosticsFrame();
 }
 
 void serviceUsbOutput() {
-  // One bounded record/batch per pass. A rare partial driver write resumes on
-  // the next pass; there is no busy-wait, flush, delay or queue-draining loop.
+  // One small record per pass. Motor-link service runs before and after USB.
   if (!loadNextUsbRecord()) return;
   const size_t remaining = usb_tx_state.length - usb_tx_state.offset;
   const size_t written = Serial.write(usb_tx_state.bytes + usb_tx_state.offset,
@@ -721,16 +571,12 @@ void serviceUsbOutput() {
   usb_tx_state.offset = static_cast<uint16_t>(usb_tx_state.offset + written);
   if (usb_tx_state.offset < usb_tx_state.length) return;
   if (usb_tx_state.protocol_frame) ++usb_ascii_frames_sent;
-  const bool completed_protocol_burst = usb_tx_state.protocol_frame;
+  const bool completed_protocol_frame = usb_tx_state.protocol_frame;
   usb_tx_state = UsbTxState{};
 
-  if (completed_protocol_burst) {
-    bool close_trace = false;
-    lockShared();
-    close_trace = test_data_end_pending && !test_capture_active &&
-                  test_dump_index >= test_capture_count;
-    unlockShared();
-    if (close_trace) queueTestDataEndEvent();
+  if (completed_protocol_frame && test_data_end_pending &&
+      telemetry_count == 0) {
+    queueTestDataEndEvent();
   }
 }
 
@@ -906,10 +752,7 @@ void completePending() {
 }
 
 void resetTestAndTarget() {
-  lockShared();
-  const bool capture_was_active = test_capture_active;
-  unlockShared();
-  if (capture_was_active) finishTestCapture();
+  if (test_stream_active) finishTestStream();
   standalone_test_controller.reset();
   test_start_event_pending = false;
   motor_backend.resetTarget();
@@ -961,7 +804,6 @@ void clearGatewaySession() {
   pc_link_diagnostics_pending = false;
   usb_tx_state = UsbTxState{};
 
-  lockShared();
   usb_critical_head = 0;
   usb_critical_tail = 0;
   usb_critical_count = 0;
@@ -970,18 +812,13 @@ void clearGatewaySession() {
   pc_command_count = 0;
   stop_mailbox = StopMailbox{};
   shared_pc_keepalive_ms = millis();
-  // RESET_SESSION is a hard boundary: never dump a trace captured by the
-  // previous PC session into the new one.
-  test_capture_count = 0;
-  test_dump_index = 0;
-  test_capture_active = false;
-  test_dump_active = false;
-  test_capture_overflow = false;
-  test_capture_finish_pending = false;
-  test_data_begin_sent = false;
+  clearUsbTelemetryQueue();
+  test_stream_active = false;
+  test_stream_finish_pending = false;
   test_data_end_pending = false;
-  test_capture_finish_deadline_ms = 0;
-  unlockShared();
+  test_stream_finish_deadline_ms = 0;
+  test_stream_samples = 0;
+  test_stream_drops = 0;
 
   int available_now = GATEWAY_LINK_SERIAL.available();
   while (available_now-- > 0) {
@@ -1201,20 +1038,18 @@ void handleControlCommand(const UsbCommand& cmd) {
       return;
     }
     motor_backend.configureProfile(cmd.iq_limit_ma, cmd.slew_ma_s);
-    lockShared();
-    const bool previous_dump_active = test_dump_active || test_data_end_pending;
-    unlockShared();
-    if (previous_dump_active) {
+    if (test_stream_active || test_data_end_pending || telemetry_count != 0) {
       sendUsbNack(cmd.id, cmd.name, "PREVIOUS_TEST_DATA_PENDING");
       return;
     }
-    resetTestCapture();
+    resetTestStream();
     standalone_test_controller.start(
         standalone_test::effortFromMilli(cmd.effort_milli),
         cmd.duration_ms, millis());
     test_start_event_pending = true;
     updateSharedPcKeepalive();
     sendUsbAck(cmd.id, cmd.name, "TEST_ACCEPTED");
+    sendUsbEvent("INFO", "TEST_DATA_BEGIN", "LIVE_STREAM_R4");
     return;
   }
 
@@ -1476,27 +1311,21 @@ void handleTelemetry(const Packet& packet) {
   mks_fault = static_cast<FaultCode>(fault_raw);
   if (mks_fault != FaultCode::NONE) enterFault(mks_fault);
 
-  TestCaptureSample captured;
-  captured.mks_sequence = packet.sequence;
-  captured.timestamp_ms = t_ms;
-  captured.target_ma = target_ma;
-  captured.iq_ma = iq_ma;
-  captured.id_ma = id_ma;
-  captured.velocity_mrad_s = velocity_mrad_s;
-  captured.fault = fault_raw;
-  captured.last_control_sequence = last_control_sequence_received;
-  if (appendTestCapture(captured)) {
-    bool finish_after_zero = false;
-    lockShared();
-    finish_after_zero = test_capture_finish_pending && target_ma == 0;
-    unlockShared();
-    if (finish_after_zero) finishTestCapture();
+  TelemetrySample sample;
+  sample.mks_sequence = packet.sequence;
+  sample.timestamp_ms = t_ms;
+  sample.target_ma = target_ma;
+  sample.iq_ma = iq_ma;
+  sample.id_ma = id_ma;
+  sample.velocity_mrad_s = velocity_mrad_s;
+  sample.fault = fault_raw;
+  sample.last_control_sequence = last_control_sequence_received;
+  if (enqueueTelemetrySample(sample)) {
+    if (test_stream_finish_pending && target_ma == 0) finishTestStream();
     return;
   }
 
   // Outside a test, telemetry is consumed locally for safety/state only.
-  // The PC receives state changes and diagnostics through protocol frames;
-  // repeated live samples are intentionally not streamed.
 }
 
 void handleLinkDiagnostics(const Packet& packet) {
@@ -1722,11 +1551,11 @@ void emitTestEvent(standalone_test::TestEvent event) {
       break;
     case standalone_test::TestEvent::COMPLETE:
       sendUsbEvent("INFO", "TEST_COMPLETE", "TARGET_ZERO");
-      requestTestCaptureFinish();
+      requestTestStreamFinish();
       break;
     case standalone_test::TestEvent::ABORTED:
       sendUsbEvent("WARN", "TEST_ABORTED", "TARGET_ZERO");
-      requestTestCaptureFinish();
+      requestTestStreamFinish();
       break;
     case standalone_test::TestEvent::NONE:
       break;
@@ -1806,18 +1635,9 @@ void linkServiceStep() {
   servicePendingTransaction();
   servicePriorityStop();
   servicePcCommandQueue();
-  serviceTestCaptureFinishTimeout();
+  serviceTestStreamFinishTimeout();
   pollLink();
 }
-
-#if defined(ARDUINO_UNO_Q) && !defined(GATEWAY_HOST_TEST)
-void linkTask(void*, void*, void*) {
-  for (;;) {
-    linkServiceStep();
-    k_usleep(500);
-  }
-}
-#endif
 
 }  // namespace
 
@@ -1828,24 +1648,12 @@ void setup() {
   updateSharedPcKeepalive();
   printGatewayHello();
   printGatewayStatus();
-#if defined(ARDUINO_UNO_Q) && !defined(GATEWAY_HOST_TEST)
-  link_task_id = k_thread_create(
-      &link_task_data, link_task_stack,
-      K_THREAD_STACK_SIZEOF(link_task_stack), linkTask,
-      nullptr, nullptr, nullptr, kLinkTaskPriority, 0, K_NO_WAIT);
-  if (link_task_id == nullptr) {
-    sendUsbEvent("FAULT", "LINK_TASK_CREATE_FAILED", "MOTOR_REMAINS_DISABLED");
-  }
-#endif
 }
 
 void loop() {
-  // Bound both USB directions per pass. There is deliberately no delay and
-  // no queue-draining loop here. The UNO Q MKS/control path runs separately.
-  pollUsb();
-  serviceUsbOutput();
-#if !defined(ARDUINO_UNO_Q) || defined(GATEWAY_HOST_TEST)
-  // Host tests and optional UNO R4 builds use a cooperative fallback.
+  // The motor link and STOP/watchdog path have priority over PC traffic.
   linkServiceStep();
-#endif
+  pollUsb();
+  linkServiceStep();
+  serviceUsbOutput();
 }

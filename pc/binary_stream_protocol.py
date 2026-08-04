@@ -88,7 +88,7 @@ def cobs_decode(data: bytes) -> bytes:
 
 
 def encode_test_frame(frame_type: int, frame_sequence: int, payload: bytes) -> bytes:
-    """Used by tests and replay tools; the UNO Q uses the matching C++ encoder."""
+    """Used by tests and replay tools; the UNO R4 uses the matching C++ encoder."""
     if len(payload) > 64:
         raise ValueError("payload too large")
     raw = struct.pack("<BBHB", PROTOCOL_VERSION, frame_type, frame_sequence & 0xFFFF, len(payload)) + payload

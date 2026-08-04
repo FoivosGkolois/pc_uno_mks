@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-UNO = (ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "UNOQ_UART_MASTER_STEP1.ino").read_text(encoding="utf-8")
+UNO = (ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "UNOR4_WIFI_MKS_GATEWAY.ino").read_text(encoding="utf-8")
 MKS = (ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "MKS_UART_SLAVE_STEP1.ino").read_text(encoding="utf-8")
 
 
@@ -129,13 +129,16 @@ class WorkflowSimulationTests(unittest.TestCase):
         self.assertLess(timeout.index("latched_fault_command_age_ms = command_age_ms"),
                         timeout.index("forceStopFast(FaultCode::COMMAND_TIMEOUT"))
 
-    def test_source_has_two_serial_owners_and_priority_stop(self):
-        self.assertIn("void linkTask(void*, void*, void*)", UNO)
+    def test_source_has_separate_serial_services_and_priority_stop(self):
+        self.assertNotIn("void linkTask(void*, void*, void*)", UNO)
         self.assertIn("void pollUsb()", UNO)
-        link_step = UNO[UNO.index("void linkServiceStep()"):UNO.index("#if defined(ARDUINO_UNO_Q)", UNO.index("void linkServiceStep()"))]
+        link_step = UNO[UNO.index("void linkServiceStep()"):UNO.index("}  // namespace", UNO.index("void linkServiceStep()"))]
         self.assertLess(link_step.index("serviceStopMailbox();"), link_step.index("serviceControlStream();"))
         usb_output = UNO[UNO.index("void serviceUsbOutput()"):UNO.index("bool enqueuePcCommand")]
         self.assertNotIn("GATEWAY_LINK_SERIAL", usb_output)
+        loop = UNO[UNO.index("void loop()"):]
+        self.assertLess(loop.index("linkServiceStep();"), loop.index("pollUsb();"))
+        self.assertLess(loop.rindex("linkServiceStep();"), loop.index("serviceUsbOutput();"))
 
 
 if __name__ == "__main__":

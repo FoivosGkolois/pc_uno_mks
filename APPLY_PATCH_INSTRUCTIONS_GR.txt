@@ -1,0 +1,28 @@
+PATCH 1 — UNO R4 WIFI MIGRATION
+=================================
+
+BASELINE
+- Apply this patch only to the exact project branch based on pc_uno_mks(14).zip.
+- This patch is R4 migration only. It does not perform the later PC/Thesis responsibility refactor.
+
+EXACT APPLY STEPS
+1. Close Arduino IDE and the Python GUI.
+2. From the project root, DELETE the entire folder:
+   firmware/UNOQ_UART_MASTER_STEP1
+3. DELETE these old UNO-Q test files:
+   pc/tests/test_unoq_host_compile.py
+   pc/tests/test_unoq_rx_hardening.py
+   pc/tests/unoq_gateway_host_compile.cpp
+4. Copy all folders/files from this ZIP into the project root.
+5. When Windows asks, choose Replace/Overwrite for existing files.
+6. Confirm that the new sketch exists at:
+   firmware/UNOR4_WIFI_MKS_GATEWAY/UNOR4_WIFI_MKS_GATEWAY.ino
+7. Run:
+   02_RUN_TESTS.bat
+8. In Arduino IDE select Arduino UNO R4 WiFi, open the new .ino, then Verify and Upload.
+
+DO NOT
+- Do not copy the new R4 files inside the old UNOQ folder.
+- Do not keep both gateway folders active.
+- Do not alter MKS pins, protocol, current limits, or effort semantics.
+- Do not upload with the motor mechanically loaded during first validation.

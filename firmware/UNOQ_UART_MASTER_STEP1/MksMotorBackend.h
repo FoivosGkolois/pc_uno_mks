@@ -23,7 +23,23 @@ inline int32_t roundUaToMa(int64_t value_ua) {
   return static_cast<int32_t>((value_ua - 500LL) / 1000LL);
 }
 
-// Owns the single motor-command input and the existing deterministic
+inline float clampEffort(float effort) {
+  if (effort != effort) return 0.0f;  // NaN-safe fallback.
+  if (effort > 1.0f) return 1.0f;
+  if (effort < -1.0f) return -1.0f;
+  return effort;
+}
+
+// Temporary fixed-point conversion used only at the current protocol boundary.
+// The permanent stored command remains one normalized float effort signal.
+inline int32_t effortToMilli(float effort) {
+  const float scaled = clampEffort(effort) * 1000.0f;
+  return scaled >= 0.0f
+             ? static_cast<int32_t>(scaled + 0.5f)
+             : static_cast<int32_t>(scaled - 0.5f);
+}
+
+// Owns the single normalized motor-command input and the existing deterministic
 // effort -> current target shaping. UART transactions remain in the gateway
 // transport layer; this class is deliberately independent of USB and GUI code.
 class MksMotorBackend {
@@ -41,18 +57,22 @@ class MksMotorBackend {
   }
 
   void resetTarget() {
-    requested_effort_milli_ = 0;
+    effort_cmd_ = 0.0f;
     desired_internal_ua_ = 0;
     applied_internal_ua_ = 0;
   }
 
-  void setEffortMilli(int32_t effort_milli) {
-    requested_effort_milli_ = effort_milli;
+  void setEffort(float effort) {
+    effort_cmd_ = clampEffort(effort);
   }
 
   void service(uint32_t dt_us) {
+    // Preserve the proven milli-effort mapping exactly while exposing only a
+    // normalized float at the backend boundary. The integer exists only as a
+    // local conversion until the later UNO-MKS protocol migration.
+    const int32_t effort_milli = effortToMilli(effort_cmd_);
     const int64_t desired_user_ua =
-        static_cast<int64_t>(requested_effort_milli_) *
+        static_cast<int64_t>(effort_milli) *
         static_cast<int64_t>(iq_limit_ma_);
     desired_internal_ua_ =
         static_cast<int64_t>(command_sign_) * desired_user_ua;
@@ -70,7 +90,7 @@ class MksMotorBackend {
     }
   }
 
-  int32_t requestedEffortMilli() const { return requested_effort_milli_; }
+  float effort() const { return effort_cmd_; }
   int32_t iqLimitMa() const { return iq_limit_ma_; }
   int32_t slewMaPerSecond() const { return slew_ma_s_; }
   int32_t commandSign() const { return command_sign_; }
@@ -79,7 +99,7 @@ class MksMotorBackend {
   int32_t targetMilliamp() const { return roundUaToMa(applied_internal_ua_); }
 
  private:
-  int32_t requested_effort_milli_ = 0;
+  float effort_cmd_ = 0.0f;
   int32_t iq_limit_ma_ = 1000;
   int32_t slew_ma_s_ = 300;
   int32_t command_sign_ = 1;

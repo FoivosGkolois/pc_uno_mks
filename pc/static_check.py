@@ -37,7 +37,9 @@ checks: list[tuple[bool, str]] = [
      '#include "MksMotorBackend.h"' in uno and
      "StandaloneTestController" in standalone_test and
      "class MksMotorBackend" in motor_backend and
-     "setEffortMilli" in motor_backend and
+     "setEffort(float effort)" in motor_backend and
+     "float effort_cmd_" in motor_backend and
+     "requested_effort_milli_" not in motor_backend and
      "MessageType::CONTROL_CMD" in uno,
      "Standalone test profile is separated from the MKS motor backend boundary"),
     ("SET_EFFORT" not in mks and "validateLineCrc" not in mks,

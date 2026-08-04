@@ -1,11 +1,10 @@
-PATCH 20 — STEP 1: INTERNAL PROFILE / MOTOR-BACKEND BOUNDARY
-============================================================
+PATCH 20 — STEP 2: CANONICAL NORMALIZED EFFORT INTERFACE
+========================================================
 
 BASELINE
 --------
-Apply only on the uploaded post-revert source:
-Git commit f7f2329 — Revert "refactor: move profile to PC using binary latest-effort mailbox"
-This is the working Patch 19 behavior.
+Apply only after the working Patch 20 — Step 1 internal boundary patch.
+The short hardware test for Step 1 must already pass.
 
 COPY / REPLACE
 --------------
@@ -14,16 +13,15 @@ Choose Replace for existing files.
 
 REPLACE:
 1. firmware\UNOQ_UART_MASTER_STEP1\UNOQ_UART_MASTER_STEP1.ino
-2. firmware\UNOQ_UART_MASTER_STEP1\GatewayRuntimeLogic.h
-3. pc\static_check.py
-4. pc\tests\gateway_runtime_logic_test.cpp
-5. pc\tests\test_firmware_invariants.py
-6. pc\tests\test_runtime_safety_contract.py
+2. firmware\UNOQ_UART_MASTER_STEP1\StandaloneTestController.h
+3. firmware\UNOQ_UART_MASTER_STEP1\MksMotorBackend.h
+4. pc\static_check.py
+5. pc\tests\gateway_runtime_logic_test.cpp
+6. pc\tests\test_firmware_invariants.py
 7. pc\tests\unoq_gateway_host_compile.cpp
 
 ADD:
-8. firmware\UNOQ_UART_MASTER_STEP1\StandaloneTestController.h
-9. firmware\UNOQ_UART_MASTER_STEP1\MksMotorBackend.h
+None.
 
 DELETE:
 None.
@@ -35,7 +33,9 @@ firmware\UNOQ_UART_MASTER_STEP1\UNOQ_UART_MASTER_STEP1.ino
 
 to the UNO Q.
 
-Do not upload or change the MKS firmware. The UNO-MKS protocol is unchanged.
+Do not upload or change the MKS firmware.
+The UNO-MKS protocol, frame layout and protocol version are unchanged.
+The PC-UNO protocol and GUI are unchanged.
 
 LOCAL CHECK
 -----------
@@ -46,7 +46,8 @@ HARDWARE CHECK
 --------------
 1. Connect and initialize normally.
 2. Enable at zero.
-3. Run one short low-current test.
-4. Confirm the same ramp-up, hold and ramp-down timings as before.
-5. Confirm STOP and ABORT behave exactly as before.
-6. Confirm telemetry and plots remain complete.
+3. Run one short low-current test with the same settings used for Step 1.
+4. Confirm identical ramp-up, hold and ramp-down timing.
+5. Confirm the same Iq target and measured-current plots.
+6. Confirm ABORT ramps to zero and STOP remains immediate.
+7. Confirm ACK/NACK, telemetry and final plot remain complete.

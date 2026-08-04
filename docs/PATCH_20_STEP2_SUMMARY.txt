@@ -1,0 +1,50 @@
+PATCH 20 — STEP 2: CANONICAL NORMALIZED EFFORT INTERFACE
+========================================================
+
+PURPOSE
+-------
+Create the permanent internal motor-backend interface needed by the Thesis,
+without changing the standalone workflow or either communication protocol.
+
+NEW INTERNAL FLOW
+-----------------
+StandaloneTestController
+  -> float effort [-1.0, +1.0]
+  -> MksMotorBackend.setEffort(float)
+  -> proven current mapping and slew
+  -> unchanged CONTROL_CMD current payload
+  -> MKS
+
+WHAT CHANGED
+------------
+- StandaloneTestController now stores and produces normalized float effort.
+- MksMotorBackend exposes one canonical setter:
+    setEffort(float effort)
+- MksMotorBackend stores one permanent command value:
+    float effort_cmd_
+- The old permanent requested_effort_milli_ state is removed.
+- The existing GUI effort_milli command is converted once at the internal
+  boundary for compatibility.
+- A temporary local conversion back to milli-effort preserves the exact proven
+  current waveform until the later UNO-MKS protocol migration.
+
+UNCHANGED
+---------
+- GUI workflow and PC runtime
+- START_TEST / ABORT_TEST / STOP behavior
+- UNO-MKS protocol version, message IDs and payloads
+- PC-UNO commands, ACK/NACK and retries
+- 100 Hz scheduler and timing
+- current slew, direction sign and Iq limit
+- MKS firmware, FOC, PI and watchdog
+- telemetry, logger and plots
+- test capture and USB transport
+
+WHY THIS IS BEHAVIOR-PRESERVING
+-------------------------------
+All 2,001 legacy effort steps from -1000 to +1000 were checked at multiple
+Iq limits and both direction signs. They produce the exact same internal target.
+
+A deterministic 400,000-step A/B test also compared changing effort, Iq limit,
+slew, sign and scheduler interval against the previous integer implementation.
+Desired current and applied slewed current matched exactly at every step.

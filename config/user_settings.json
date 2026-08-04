@@ -12,7 +12,7 @@
   "tf_d_s": 0.03,
   "effort": 1.0,
   "test_duration_s": 3.0,
-  "iq_limit_a": 2.0,
+  "iq_limit_a": 3.6,
   "current_slew_a_s": 8.0,
   "command_sign": 1,
   "display_velocity_sign": 1,

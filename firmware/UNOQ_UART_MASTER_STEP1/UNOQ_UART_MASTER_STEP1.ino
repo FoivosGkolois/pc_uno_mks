@@ -1210,7 +1210,8 @@ void handleControlCommand(const UsbCommand& cmd) {
     }
     resetTestCapture();
     standalone_test_controller.start(
-        cmd.effort_milli, cmd.duration_ms, millis());
+        standalone_test::effortFromMilli(cmd.effort_milli),
+        cmd.duration_ms, millis());
     test_start_event_pending = true;
     updateSharedPcKeepalive();
     sendUsbAck(cmd.id, cmd.name, "TEST_ACCEPTED");
@@ -1756,12 +1757,11 @@ void serviceControlStream() {
       : static_cast<uint32_t>(now_us - last_control_us);
   last_control_us = now_us;
 
-  int32_t requested_effort_milli = 0;
+  float requested_effort = 0.0f;
   if (gateway_mode == GatewayMode::ENABLED) {
-    requested_effort_milli =
-        standalone_test_controller.requestedEffortMilli();
+    requested_effort = standalone_test_controller.requestedEffort();
   }
-  motor_backend.setEffortMilli(requested_effort_milli);
+  motor_backend.setEffort(requested_effort);
   motor_backend.service(dt_us);
 
   uint8_t payload[binary_link::kControlPayloadSize]{};
@@ -1783,7 +1783,8 @@ void serviceControlStream() {
         char detail[160]{};
         snprintf(detail, sizeof(detail),
                  "EFFORT_MILLI_%ld_HOLD_MS_%lu_IQ_LIMIT_MA_%ld_SLEW_MA_S_%ld",
-                 static_cast<long>(standalone_test_controller.effortMilli()),
+                 static_cast<long>(mks_backend::effortToMilli(
+                     standalone_test_controller.effort())),
                  static_cast<unsigned long>(standalone_test_controller.holdMs()),
                  static_cast<long>(motor_backend.iqLimitMa()),
                  static_cast<long>(motor_backend.slewMaPerSecond()));

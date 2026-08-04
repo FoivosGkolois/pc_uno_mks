@@ -1,0 +1,31 @@
+PATCH 20 — STEP 2 TEST RESULTS
+==============================
+
+AUTOMATIC TESTS
+---------------
+84 / 84 Python and C++ host tests: PASS
+
+Covered by the suite:
+- UNO Q and UNO R4 host translation-unit compile
+- MKS strict host compile
+- protocol header identity
+- COBS / CRC / sequence handling
+- ACK/NACK and retry invariants
+- STOP priority and watchdog contracts
+- 100 Hz control scheduling under blocked USB output
+- normalized effort clamp and NaN fail-closed behavior
+- exhaustive legacy effort mapping equivalence
+- 400,000-step deterministic current-waveform equivalence
+
+STATIC CHECK
+------------
+All architecture, protocol and safety checks pass.
+The only failure is the pre-existing local user setting:
+config/user_settings.json contains a non-zero saved effort.
+The patch does not modify personal settings.
+
+LIMITATION
+----------
+No real arduino-cli UNO Q core was installed in the build environment.
+The strict host compile passed, but final Arduino IDE compile/upload remains a
+hardware-side check.

@@ -29,14 +29,18 @@ inline const char* phaseName(TestPhase phase) {
   return "UNKNOWN";
 }
 
+inline float effortFromMilli(int32_t effort_milli) {
+  return static_cast<float>(effort_milli) / 1000.0f;
+}
+
 class StandaloneTestController {
  public:
-  bool start(int32_t effort_milli, uint32_t hold_ms, uint32_t now_ms) {
+  bool start(float effort, uint32_t hold_ms, uint32_t now_ms) {
     if (active_) return false;
     active_ = true;
     cancelled_ = false;
     phase_ = TestPhase::RAMP_UP;
-    effort_milli_ = effort_milli;
+    effort_ = effort;
     hold_ms_ = hold_ms;
     phase_started_ms_ = now_ms;
     return true;
@@ -54,7 +58,7 @@ class StandaloneTestController {
     active_ = false;
     cancelled_ = false;
     phase_ = TestPhase::IDLE;
-    effort_milli_ = 0;
+    effort_ = 0.0f;
     hold_ms_ = 0;
     phase_started_ms_ = 0;
   }
@@ -62,14 +66,14 @@ class StandaloneTestController {
   bool active() const { return active_; }
   bool cancelled() const { return cancelled_; }
   TestPhase phase() const { return phase_; }
-  int32_t effortMilli() const { return effort_milli_; }
+  float effort() const { return effort_; }
   uint32_t holdMs() const { return hold_ms_; }
 
-  int32_t requestedEffortMilli() const {
-    if (!active_) return 0;
+  float requestedEffort() const {
+    if (!active_) return 0.0f;
     return (phase_ == TestPhase::RAMP_UP || phase_ == TestPhase::HOLD)
-               ? effort_milli_
-               : 0;
+               ? effort_
+               : 0.0f;
   }
 
   TestEvent update(uint32_t now_ms, int64_t applied_ua, int64_t target_ua) {
@@ -101,7 +105,7 @@ class StandaloneTestController {
   bool active_ = false;
   bool cancelled_ = false;
   TestPhase phase_ = TestPhase::IDLE;
-  int32_t effort_milli_ = 0;
+  float effort_ = 0.0f;
   uint32_t hold_ms_ = 0;
   uint32_t phase_started_ms_ = 0;
 };

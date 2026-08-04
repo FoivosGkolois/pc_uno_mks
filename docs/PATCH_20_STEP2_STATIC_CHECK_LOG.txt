@@ -1,0 +1,25 @@
+PASS  Gateway avoids unavailable Zephyr parsers
+PASS  UNO/MKS binary protocol headers are identical
+PASS  Every internal frame fits the UNO Q default RX buffer
+PASS  Two-layer timeout safety
+PASS  Standalone test profile is separated from the MKS motor backend boundary
+PASS  MKS receives compact current commands, not GUI effort/ASCII frames
+PASS  MKS boots off and enables at zero
+PASS  Bench sequence removed
+PASS  Voltage test modes removed
+FAIL  Default effort is zero
+PASS  Windows launcher pins Python 3.12
+PASS  Proven voltage init and explicit current-mode enable
+PASS  FOC initialization is event based
+PASS  Request retries use cached single responses without receipt ACK
+PASS  Gateway selects explicit UNO Q / UNO R4 UART mappings
+PASS  GUI distinguishes communication failure from FOC hardware failure
+PASS  UNO Q isolates MKS control from USB/GUI service
+PASS  PC transport uses compact binary data frames and event-based ASCII control
+PASS  UNO Q keeps behavior while profile and backend responsibilities are isolated
+PASS  MKS watchdog has safe enable handoff and fault snapshot
+PASS  FOC period has no arbitrary firmware floor and uses u32 transport
+PASS  Events are not spammed by telemetry and requested effort is not repeated
+PASS  PC keepalive is a quiet 1 Hz heartbeat with a 3.5 s supervisor
+PASS  MKS liveness timeout scales with configured telemetry period
+Static checks failed: Default effort is zero

@@ -55,8 +55,8 @@ class RuntimeSafetyContractTests(unittest.TestCase):
         self.assertIn("kControlPeriodUs = 10000", UNO)
         self.assertIn("sendTelemetry", MKS)
         telemetry = function_body(MKS, "sendTelemetry")
-        self.assertIn("reliable_active.valid", telemetry)
-        self.assertIn("reliable_queue_count", telemetry)
+        self.assertNotIn("ResponseCache", telemetry)
+        self.assertNotIn("return;", telemetry.split("const TelemetrySnapshot", 1)[0])
         self.assertIn("10 <= self.telemetry_ms <= 1000", CONFIG_MODEL)
 
     def test_telemetry_sequence_supports_drop_detection(self):
@@ -74,15 +74,14 @@ class RuntimeSafetyContractTests(unittest.TestCase):
         self.assertNotIn("IQ_LIMIT_EXCEEDS_ENABLED_CEILING", UNO)
         self.assertIn("iq_limit_ma = cmd.iq_limit_ma", UNO)
 
-    def test_unsolicited_reliable_events_have_unique_sequences(self):
+    def test_events_are_best_effort_and_request_responses_are_cached(self):
         self.assertIn("uint16_t event_sequence = 0", MKS)
-        self.assertIn("allocateEventSequence()", MKS)
         response = function_body(MKS, "sendRuntimeResponse")
-        self.assertIn("response.sequence != 0", response)
         self.assertIn("allocateEventSequence()", response)
-        duplicate = function_body(MKS, "isDuplicateReliableRequest")
-        self.assertIn("reliable_active.type != MessageType::EVENT", duplicate)
-        self.assertIn("reliable_queue[i].type != MessageType::EVENT", duplicate)
+        self.assertIn("false", response)
+        duplicate = function_body(MKS, "isDuplicateRequest")
+        self.assertIn("resendCachedResponse", duplicate)
+        self.assertIn("ResponseCache last_response", MKS)
 
     def test_test_started_event_is_aligned_with_first_control_frame(self):
         handler = function_body(UNO, "handleControlCommand")

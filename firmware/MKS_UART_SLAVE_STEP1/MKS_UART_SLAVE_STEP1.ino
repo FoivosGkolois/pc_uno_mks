@@ -67,9 +67,6 @@ constexpr uint32_t MIN_TELEMETRY_MS = 10;
 constexpr uint32_t MAX_TELEMETRY_MS = 1000;
 constexpr uint32_t FOC_STACK = 8192;
 constexpr uint32_t COMM_STACK = 8192;
-constexpr uint32_t RELIABLE_RETRY_MS = 100;
-constexpr uint8_t RELIABLE_MAX_ATTEMPTS = 10;
-constexpr size_t RELIABLE_QUEUE_DEPTH = 8;
 constexpr size_t DIAG_RING_DEPTH = 32;
 }
 
@@ -137,14 +134,12 @@ struct TelemetrySnapshot {
   uint32_t command_age_ms = 0;
 };
 
-struct ReliableFrame {
+struct ResponseCache {
   bool valid = false;
   MessageType type = MessageType::NACK;
   uint16_t sequence = 0;
   uint8_t payload[binary_link::kMaxPayloadSize]{};
   uint8_t payload_length = 0;
-  uint8_t attempts = 0;
-  uint32_t last_send_ms = 0;
 };
 
 struct DiagnosticRecord {
@@ -198,11 +193,8 @@ uint32_t startup_missed_ticks = 0;
 bool classify_next_notifications_as_startup = false;
 int32_t angle_zero_mrad = 0;
 
-ReliableFrame reliable_active;
-ReliableFrame reliable_queue[limits::RELIABLE_QUEUE_DEPTH];
-size_t reliable_queue_count = 0;
+ResponseCache last_response;
 uint32_t link_tx_errors = 0;
-uint32_t reliable_drops = 0;
 
 DiagnosticRecord diagnostic_ring[limits::DIAG_RING_DEPTH];
 size_t diagnostic_head = 0;
@@ -256,82 +248,28 @@ bool sendPacketNow(MessageType type, uint16_t sequence,
   return true;
 }
 
-bool activateReliable(const ReliableFrame& frame) {
-  reliable_active = frame;
-  reliable_active.valid = true;
-  reliable_active.attempts = 1;
-  reliable_active.last_send_ms = millis();
-  return sendPacketNow(reliable_active.type, reliable_active.sequence,
-                       reliable_active.payload, reliable_active.payload_length);
+bool sendResponse(MessageType type, uint16_t sequence,
+                  const uint8_t* payload, uint8_t payload_length,
+                  bool cache_response = true) {
+  const bool ok = sendPacketNow(type, sequence, payload, payload_length);
+  if (ok && cache_response) {
+    last_response = ResponseCache{};
+    last_response.valid = true;
+    last_response.type = type;
+    last_response.sequence = sequence;
+    last_response.payload_length = payload_length;
+    if (payload_length > 0 && payload != nullptr) {
+      memcpy(last_response.payload, payload, payload_length);
+    }
+  }
+  return ok;
 }
 
-void removeReliableQueueIndex(size_t index) {
-  if (index >= reliable_queue_count) return;
-  for (size_t i = index + 1; i < reliable_queue_count; ++i) {
-    reliable_queue[i - 1] = reliable_queue[i];
-  }
-  --reliable_queue_count;
-}
-
-bool queueReliable(MessageType type, uint16_t sequence,
-                   const uint8_t* payload, uint8_t payload_length) {
-  if (payload_length > binary_link::kMaxPayloadSize) return false;
-  ReliableFrame frame;
-  frame.valid = true;
-  frame.type = type;
-  frame.sequence = sequence;
-  frame.payload_length = payload_length;
-  if (payload_length > 0 && payload != nullptr) {
-    memcpy(frame.payload, payload, payload_length);
-  }
-
-  if (!reliable_active.valid) return activateReliable(frame);
-  if (reliable_active.sequence == sequence && reliable_active.type == type) {
-    reliable_active.last_send_ms = millis();
-    return sendPacketNow(reliable_active.type, reliable_active.sequence,
-                         reliable_active.payload, reliable_active.payload_length);
-  }
-  if (reliable_queue_count >= limits::RELIABLE_QUEUE_DEPTH) {
-    ++reliable_drops;
-    return false;
-  }
-  reliable_queue[reliable_queue_count++] = frame;
+bool resendCachedResponse(uint16_t sequence) {
+  if (!last_response.valid || last_response.sequence != sequence) return false;
+  sendPacketNow(last_response.type, last_response.sequence,
+                last_response.payload, last_response.payload_length);
   return true;
-}
-
-void startNextReliable() {
-  if (reliable_active.valid || reliable_queue_count == 0) return;
-  ReliableFrame next = reliable_queue[0];
-  removeReliableQueueIndex(0);
-  activateReliable(next);
-}
-
-void serviceReliable() {
-  if (!reliable_active.valid) {
-    startNextReliable();
-    return;
-  }
-  const uint32_t now = millis();
-  if (static_cast<uint32_t>(now - reliable_active.last_send_ms) <
-      limits::RELIABLE_RETRY_MS) return;
-  if (reliable_active.attempts >= limits::RELIABLE_MAX_ATTEMPTS) {
-    reliable_active = ReliableFrame{};
-    ++reliable_drops;
-    startNextReliable();
-    return;
-  }
-  ++reliable_active.attempts;
-  reliable_active.last_send_ms = now;
-  sendPacketNow(reliable_active.type, reliable_active.sequence,
-                reliable_active.payload, reliable_active.payload_length);
-}
-
-void acknowledgeReliable(uint16_t sequence, MessageType acknowledged_type) {
-  if (reliable_active.valid && reliable_active.sequence == sequence &&
-      reliable_active.type == acknowledged_type) {
-    reliable_active = ReliableFrame{};
-    startNextReliable();
-  }
 }
 
 void sendAck(uint16_t sequence, MessageType request, AckDetail detail) {
@@ -339,8 +277,8 @@ void sendAck(uint16_t sequence, MessageType request, AckDetail detail) {
   Encoder e(payload, sizeof(payload));
   e.putU8(static_cast<uint8_t>(request));
   e.putU8(static_cast<uint8_t>(detail));
-  queueReliable(MessageType::ACK, sequence, payload,
-                static_cast<uint8_t>(e.size()));
+  sendResponse(MessageType::ACK, sequence, payload,
+               static_cast<uint8_t>(e.size()));
 }
 
 void sendNack(uint16_t sequence, MessageType request, ReasonCode reason) {
@@ -348,8 +286,8 @@ void sendNack(uint16_t sequence, MessageType request, ReasonCode reason) {
   Encoder e(payload, sizeof(payload));
   e.putU8(static_cast<uint8_t>(request));
   e.putU8(static_cast<uint8_t>(reason));
-  queueReliable(MessageType::NACK, sequence, payload,
-                static_cast<uint8_t>(e.size()));
+  sendResponse(MessageType::NACK, sequence, payload,
+               static_cast<uint8_t>(e.size()));
 }
 
 void sendInitStarted(uint16_t sequence) {
@@ -384,8 +322,8 @@ void sendInitResult(uint16_t sequence, bool success, ReasonCode reason) {
   e.putI32(static_cast<int32_t>(lroundf(motor.zero_electric_angle * 1000000.0f)));
   e.putI16(static_cast<int16_t>(current_sense.pinA));
   e.putI16(static_cast<int16_t>(current_sense.pinB));
-  queueReliable(MessageType::INIT_RESULT, sequence, payload,
-                static_cast<uint8_t>(e.size()));
+  sendResponse(MessageType::INIT_RESULT, sequence, payload,
+               static_cast<uint8_t>(e.size()));
 }
 
 void queueRuntimeResponse(MessageType type, uint16_t sequence,
@@ -743,7 +681,6 @@ void focTimerCallback(void*) {
 }
 
 void sendTelemetry() {
-  if (reliable_active.valid || reliable_queue_count > 0) return;
   const TelemetrySnapshot s = readSnapshot();
   uint8_t payload[binary_link::kTelemetryPayloadSize]{};
   Encoder e(payload, sizeof(payload));
@@ -792,8 +729,8 @@ void sendRuntimeResponse(const ControlResponse& response) {
     e.putI16(response.value);
     const uint16_t sequence = response.sequence != 0
         ? response.sequence : allocateEventSequence();
-    queueReliable(MessageType::EVENT, sequence, payload,
-                  static_cast<uint8_t>(e.size()));
+    sendResponse(MessageType::EVENT, sequence, payload,
+                 static_cast<uint8_t>(e.size()), false);
   }
 }
 
@@ -810,22 +747,8 @@ void queueControl(const ControlCommand& command, MessageType request) {
   }
 }
 
-bool isDuplicateReliableRequest(const Packet& packet) {
-  // Unsolicited EVENT frames use their own sequence numbers and must never
-  // shadow an unrelated request that happens to use the same numeric value.
-  if (reliable_active.valid &&
-      reliable_active.type != MessageType::EVENT &&
-      reliable_active.sequence == packet.sequence) {
-    reliable_active.last_send_ms = millis();
-    sendPacketNow(reliable_active.type, reliable_active.sequence,
-                  reliable_active.payload, reliable_active.payload_length);
-    return true;
-  }
-  for (size_t i = 0; i < reliable_queue_count; ++i) {
-    if (reliable_queue[i].type != MessageType::EVENT &&
-        reliable_queue[i].sequence == packet.sequence) return true;
-  }
-  return false;
+bool isDuplicateRequest(const Packet& packet) {
+  return resendCachedResponse(packet.sequence);
 }
 
 void handlePacket(const Packet& packet);
@@ -847,7 +770,6 @@ void communicationTask(void*) {
     while (xQueueReceive(response_queue, &response, 0) == pdTRUE) {
       sendRuntimeResponse(response);
     }
-    serviceReliable();
     const uint32_t now = millis();
     if (static_cast<uint32_t>(now - last_telemetry_ms) >= init_cfg.telemetry_ms) {
       last_telemetry_ms = now;
@@ -886,17 +808,7 @@ bool startRuntimeInfrastructure() {
 }
 
 void handlePacket(const Packet& packet) {
-  if (packet.type == MessageType::RECEIPT_ACK) {
-    Decoder d(packet.payload, packet.payload_length);
-    uint8_t acknowledged_raw = 0, reserved = 0;
-    if (d.getU8(acknowledged_raw) && d.getU8(reserved) && d.finished()) {
-      acknowledgeReliable(packet.sequence,
-                          static_cast<MessageType>(acknowledged_raw));
-    }
-    return;
-  }
-
-  if (binary_link::isRequest(packet.type) && isDuplicateReliableRequest(packet)) {
+  if (binary_link::isRequest(packet.type) && isDuplicateRequest(packet)) {
     return;
   }
 
@@ -1148,7 +1060,6 @@ void setup() {
 void loop() {
   if (!runtime_started) {
     serviceIncomingLink();
-    serviceReliable();
     delay(1);
   } else {
     delay(1000);

@@ -1,0 +1,15 @@
+PATCH 18 — REMOVE RECEIPT_ACK AND RELIABLE RESPONSE RETRY QUEUE
+
+Changes:
+- Removes RECEIPT_ACK from the UNO-MKS protocol.
+- Removes the MKS reliable response queue, periodic response retries, and receipt tracking.
+- Normal request flow becomes: UNO request -> MKS ACK/NACK/result.
+- UNO remains responsible for retrying the original request if no response arrives.
+- MKS keeps only the last request response in a small cache, so a duplicate request sequence receives the same response without repeating the action.
+- Asynchronous EVENT frames are sent once, best-effort.
+- Telemetry is no longer paused behind the removed reliable-response queue.
+
+Unchanged:
+- Protocol version remains 2.
+- Message IDs other than removal of the unused 0x0B RECEIPT_ACK slot remain unchanged.
+- HELLO, SAFE_SYNC, startup workflow, CONTROL_CMD, telemetry, STOP priority, CRC, COBS, sequence numbers, watchdogs, FOC, PI, ramps, and GUI behavior remain unchanged.

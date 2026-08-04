@@ -1,24 +1,23 @@
-TARGET ROOT:
-D:\Downloads\pc_uno_mks
+PATCH 18 — PROTOCOL SIMPLIFICATION STEP 2
 
-REPLACE ONLY:
-1. firmware\MKS_UART_SLAVE_STEP1\BinaryLinkProtocol.h
-2. firmware\MKS_UART_SLAVE_STEP1\MKS_UART_SLAVE_STEP1.ino
-3. firmware\UNOQ_UART_MASTER_STEP1\BinaryLinkProtocol.h
-4. firmware\UNOQ_UART_MASTER_STEP1\UNOQ_UART_MASTER_STEP1.ino
-5. pc\app.py
-6. pc\tests\test_firmware_invariants.py
-7. pc\tests\test_runtime_safety_contract.py
+Baseline required:
+- Current pc_uno_mks folder with Patch 17 Step 1 v2 already applied and hardware-tested.
 
-DO NOT DELETE OR REPLACE ANY OTHER FILE.
+Copy the contents of patch18_step2 into the root of pc_uno_mks and choose Replace.
 
-UPLOAD ORDER:
-1. Upload MKS firmware.
-2. Upload UNO Q firmware.
-3. Run the GUI.
+Files replaced:
+1. firmware/MKS_UART_SLAVE_STEP1/BinaryLinkProtocol.h
+2. firmware/MKS_UART_SLAVE_STEP1/MKS_UART_SLAVE_STEP1.ino
+3. firmware/UNOQ_UART_MASTER_STEP1/BinaryLinkProtocol.h
+4. firmware/UNOQ_UART_MASTER_STEP1/UNOQ_UART_MASTER_STEP1.ino
+5. pc/tests/test_runtime_safety_contract.py
+6. pc/tests/test_unoq_rx_hardening.py
 
-REQUIRED HARDWARE CHECK:
-- Connect must complete RESET_SESSION and HELLO without timeout.
-- Run one short normal test: exactly one LINK_DIAGNOSTICS record should appear at test end.
-- Run one aborted test: exactly one LINK_DIAGNOSTICS record should appear when capture closes.
-- No LINK_DIAGNOSTICS should be emitted while idle or periodically during a test.
+Delete:
+- Nothing.
+
+Upload order after tests:
+1. MKS firmware
+2. UNO Q firmware
+
+Do not replace any other file.

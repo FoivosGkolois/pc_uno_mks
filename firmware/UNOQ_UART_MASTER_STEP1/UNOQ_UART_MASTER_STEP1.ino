@@ -218,8 +218,6 @@ volatile uint32_t shared_pc_keepalive_ms = 0;
 
 uint16_t next_sequence = 1;
 uint16_t control_sequence = 1;
-uint16_t last_receipt_sequence = 0;
-MessageType last_receipt_type = MessageType::NACK;
 
 bool mks_initialized = false;
 bool mks_enabled = false;
@@ -869,17 +867,6 @@ bool sendBinary(MessageType type, uint16_t sequence, const uint8_t* payload,
   return ok;
 }
 
-void sendReceiptAck(MessageType received_type, uint16_t sequence) {
-  uint8_t payload[2]{};
-  Encoder encoder(payload, sizeof(payload));
-  encoder.putU8(static_cast<uint8_t>(received_type));
-  encoder.putU8(0);
-  sendBinary(MessageType::RECEIPT_ACK, sequence, payload,
-             static_cast<uint8_t>(encoder.size()));
-  last_receipt_sequence = sequence;
-  last_receipt_type = received_type;
-}
-
 void requestLinkDiagnosticsAtTestEnd() {
   const uint16_t sequence = allocateSequence();
   sendBinary(MessageType::LINK_DIAGNOSTICS_REQ, sequence, nullptr, 0);
@@ -1311,7 +1298,6 @@ void handleAck(const Packet& packet, bool nack) {
   uint8_t detail_raw = 0;
   if (!d.getU8(request_raw) || !d.getU8(detail_raw) || !d.finished()) return;
   const MessageType request = static_cast<MessageType>(request_raw);
-  sendReceiptAck(packet.type, packet.sequence);
 
   if (priority_stop.active && packet.sequence == priority_stop.sequence &&
       request == MessageType::STOP_REQ) {
@@ -1441,7 +1427,6 @@ void handleInitResult(const Packet& packet) {
       !d.getU8(reserved) || !d.getI32(zero_el_urad) ||
       !d.getI16(pin_a) || !d.getI16(pin_b) || !d.finished()) return;
   (void)reserved;
-  sendReceiptAck(packet.type, packet.sequence);
 
   if (!pending.active || pending.request_type != MessageType::INIT_FOC_REQ ||
       packet.sequence != pending.sequence) return;
@@ -1529,7 +1514,6 @@ void handleEvent(const Packet& packet) {
   int16_t value = 0;
   if (!d.getU8(event_raw) || !d.getU8(fault_raw) || !d.getI16(value) ||
       !d.finished()) return;
-  sendReceiptAck(packet.type, packet.sequence);
   const EventCode event = static_cast<EventCode>(event_raw);
   const FaultCode event_fault = static_cast<FaultCode>(fault_raw);
 

@@ -59,12 +59,13 @@ class UnoQRxHardeningTests(unittest.TestCase):
         self.assertIn("kTransactionMaxAttempts", UNO)
         self.assertIn("transaction_retries", UNO)
 
-    def test_critical_results_use_receipt_ack(self):
-        self.assertIn("RECEIPT_ACK", UNO)
-        self.assertIn("RELIABLE_RETRY_MS", MKS)
-        self.assertIn("RELIABLE_MAX_ATTEMPTS", MKS)
+    def test_responses_use_single_ack_path_without_receipt_ack(self):
+        self.assertNotIn("RECEIPT_ACK", UNO)
+        self.assertNotIn("RECEIPT_ACK", MKS)
+        self.assertNotIn("RELIABLE_RETRY_MS", MKS)
+        self.assertNotIn("reliable_queue", MKS)
+        self.assertIn("ResponseCache", MKS)
         self.assertIn("sendInitResult", MKS)
-        self.assertIn("acknowledgeReliable", MKS)
 
     def test_diagnostics_do_not_stream_verbose_uart_text(self):
         self.assertIn("diagnostic_ring", MKS)

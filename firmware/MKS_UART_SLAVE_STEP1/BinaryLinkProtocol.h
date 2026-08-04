@@ -31,7 +31,6 @@ constexpr uint8_t kConfigInitPayloadSize = 36;
 constexpr uint8_t kPiPayloadSize = 24;
 constexpr uint8_t kEnablePayloadSize = 6;
 constexpr uint8_t kControlPayloadSize = 4;
-constexpr uint8_t kReceiptAckPayloadSize = 2;
 constexpr uint8_t kInitProgressPayloadSize = 5;
 constexpr uint8_t kInitResultPayloadSize = 12;
 constexpr uint8_t kTelemetryPayloadSize = 17;
@@ -52,7 +51,6 @@ enum class MessageType : uint8_t {
   STOP_REQ = 0x07,
   RESET_FAULT_REQ = 0x08,
   CONTROL_CMD = 0x09,
-  RECEIPT_ACK = 0x0B,
   LINK_DIAGNOSTICS_REQ = 0x0C,
 
   HELLO_RESP = 0x80,

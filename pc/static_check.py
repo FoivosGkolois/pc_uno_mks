@@ -85,11 +85,6 @@ checks: list[tuple[bool, str]] = [
     ("currentMksLinkTimeoutMs" in uno and
      "configured_telemetry_ms * 3u + 100u" in uno,
      "MKS liveness timeout scales with configured telemetry period"),
-    ("STATUS_REQ" not in header and "MessageType::STATUS" not in uno + mks and
-     "LINK_DIAGNOSTICS_REQ" in header and
-     "requestLinkDiagnosticsAtTestEnd();" in uno and
-     "last_diagnostics_ms" not in mks,
-     "STATUS polling removed and link diagnostics are requested only at test end"),
 ]
 
 ast.parse(app)

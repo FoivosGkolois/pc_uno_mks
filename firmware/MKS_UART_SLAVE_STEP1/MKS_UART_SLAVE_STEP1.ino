@@ -168,6 +168,7 @@ volatile bool initialization_complete = false;
 volatile bool runtime_started = false;
 bool init_config_received = false;
 uint16_t telemetry_sequence = 0;
+uint16_t diagnostics_sequence = 0;
 uint16_t event_sequence = 0;
 uint16_t last_control_sequence_received = 0;
 uint32_t control_frames_received = 0;
@@ -742,6 +743,30 @@ void focTimerCallback(void*) {
   if (foc_task_handle != nullptr) xTaskNotifyGive(foc_task_handle);
 }
 
+void sendStatus(uint16_t sequence) {
+  const TelemetrySnapshot s = readSnapshot();
+  const binary_link::ReceiverStats& rx = link_receiver.stats();
+  uint8_t payload[binary_link::kStatusPayloadSize]{};
+  Encoder e(payload, sizeof(payload));
+  e.putU8(static_cast<uint8_t>(s.state));
+  e.putU8(s.initialized ? 1u : 0u);
+  e.putU8(s.motor_enabled ? 1u : 0u);
+  e.putU8(static_cast<uint8_t>(s.fault));
+  e.putI16(static_cast<int16_t>(constrain(iq_limit_ma, -32768, 32767)));
+  e.putI16(static_cast<int16_t>(constrain(s.target_user_ma, -32768, 32767)));
+  e.putU16(clampU16(s.loop_hz));
+  e.putU16(clampU16(s.actual_period_us));
+  e.putU32(s.missed_ticks);
+  e.putU16(clampU16(s.command_age_ms));
+  e.putU16(clampU16(rx.crc_errors));
+  e.putU16(clampU16(rx.cobs_errors));
+  e.putU16(clampU16(rx.format_errors));
+  e.putU16(clampU16(rx.overflow_errors));
+  e.putU16(clampU16(link_tx_errors));
+  sendPacketNow(MessageType::STATUS, sequence, payload,
+                static_cast<uint8_t>(e.size()));
+}
+
 void sendTelemetry() {
   if (reliable_active.valid || reliable_queue_count > 0) return;
   const TelemetrySnapshot s = readSnapshot();
@@ -760,7 +785,8 @@ void sendTelemetry() {
                 static_cast<uint8_t>(e.size()));
 }
 
-void sendLinkDiagnostics(uint16_t sequence) {
+void sendLinkDiagnostics() {
+  if (reliable_active.valid || reliable_queue_count > 0) return;
   const TelemetrySnapshot s = readSnapshot();
   const binary_link::ReceiverStats& rx = link_receiver.stats();
   const uint32_t rx_error_total = rx.cobs_errors + rx.crc_errors +
@@ -773,7 +799,9 @@ void sendLinkDiagnostics(uint16_t sequence) {
   e.putU16(clampU16(rx_error_total));
   e.putU16(clampU16(link_tx_errors));
   e.putU16(clampU16(s.command_age_ms));
-  sendPacketNow(MessageType::LINK_DIAGNOSTICS, sequence, payload,
+  ++diagnostics_sequence;
+  if (diagnostics_sequence == 0) ++diagnostics_sequence;
+  sendPacketNow(MessageType::LINK_DIAGNOSTICS, diagnostics_sequence, payload,
                 static_cast<uint8_t>(e.size()));
 }
 
@@ -833,6 +861,7 @@ void handlePacket(const Packet& packet);
 void communicationTask(void*) {
   ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
   uint32_t last_telemetry_ms = 0;
+  uint32_t last_diagnostics_ms = 0;
   for (;;) {
     while (LinkSerial.available() > 0) {
       const int value = LinkSerial.read();
@@ -852,6 +881,10 @@ void communicationTask(void*) {
     if (static_cast<uint32_t>(now - last_telemetry_ms) >= init_cfg.telemetry_ms) {
       last_telemetry_ms = now;
       sendTelemetry();
+    }
+    if (static_cast<uint32_t>(now - last_diagnostics_ms) >= 1000u) {
+      last_diagnostics_ms = now;
+      sendLinkDiagnostics();
     }
     vTaskDelay(pdMS_TO_TICKS(1));
   }
@@ -913,10 +946,6 @@ void handlePacket(const Packet& packet) {
       e.putU8(binary_link::kProtocolVersion);
       e.putU8(static_cast<uint8_t>(binary_link::kMaxWireFrameSize));
       e.putU8(0x07);  // init, current control, telemetry
-      e.putU8(static_cast<uint8_t>(runtime_state));
-      e.putU8(initialization_complete ? 1u : 0u);
-      e.putU8(motor_enabled ? 1u : 0u);
-      e.putU8(static_cast<uint8_t>(fault_code));
       sendPacketNow(MessageType::HELLO_RESP, packet.sequence, payload,
                     static_cast<uint8_t>(e.size()));
       break;
@@ -1112,12 +1141,9 @@ void handlePacket(const Packet& packet) {
       break;
     }
 
-    case MessageType::LINK_DIAGNOSTICS_REQ:
-      if (d.finished()) {
-        sendLinkDiagnostics(packet.sequence);
-      } else {
-        sendNack(packet.sequence, packet.type, ReasonCode::INVALID_PAYLOAD);
-      }
+    case MessageType::STATUS_REQ:
+      if (d.finished()) sendStatus(packet.sequence);
+      else sendNack(packet.sequence, packet.type, ReasonCode::INVALID_PAYLOAD);
       break;
 
     default:

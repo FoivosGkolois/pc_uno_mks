@@ -1,32 +1,5 @@
-PATCH 17 — EXACT INSTALLATION
-=============================
-
-Target folder:
-D:\Downloads\pc_uno_mks
-
-1. Close the GUI and Arduino Serial Monitor.
-2. Extract this patch.
-3. Replace exactly these files:
-   - firmware\MKS_UART_SLAVE_STEP1\BinaryLinkProtocol.h
-   - firmware\MKS_UART_SLAVE_STEP1\MKS_UART_SLAVE_STEP1.ino
-   - firmware\UNOQ_UART_MASTER_STEP1\BinaryLinkProtocol.h
-   - firmware\UNOQ_UART_MASTER_STEP1\UNOQ_UART_MASTER_STEP1.ino
-   - pc\app.py
-   - pc\static_check.py
-   - pc\tests\test_firmware_invariants.py
-   - pc\tests\test_runtime_safety_contract.py
-   - docs\COPY_REPLACE_INSTRUCTIONS.txt
-   - docs\VERSION.txt
-4. Add these new files:
-   - docs\BINARY_PROTOCOL_V3.md
-   - docs\PATCH_17_SUMMARY.txt
-   - docs\PATCH_17_VALIDATION.txt
-5. Delete the obsolete file:
-   - docs\BINARY_PROTOCOL_V2.md
-6. Run:
-   - 02_RUN_TESTS.bat
-7. Upload firmware in this exact order:
-   1) firmware\MKS_UART_SLAVE_STEP1\MKS_UART_SLAVE_STEP1.ino
-   2) firmware\UNOQ_UART_MASTER_STEP1\UNOQ_UART_MASTER_STEP1.ino
-
-Do not replace, delete or upload anything else.
+1. Close the GUI.
+2. Copy pc\app.py from this patch into D:\Downloads\pc_uno_mks\pc\app.py
+3. Choose Replace when Windows asks.
+4. No firmware upload is required.
+5. Run 02_RUN_TESTS.bat, then open the GUI and run one short test.

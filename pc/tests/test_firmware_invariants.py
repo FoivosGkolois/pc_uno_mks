@@ -10,9 +10,13 @@ UNO_PATH = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "UNOQ_UART_MASTER_STEP
 MKS_PATH = ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "MKS_UART_SLAVE_STEP1.ino"
 UNO_HEADER_PATH = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "BinaryLinkProtocol.h"
 MKS_HEADER_PATH = ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "BinaryLinkProtocol.h"
+STANDALONE_TEST_PATH = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "StandaloneTestController.h"
+MOTOR_BACKEND_PATH = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "MksMotorBackend.h"
 UNO = UNO_PATH.read_text(encoding="utf-8")
 MKS = MKS_PATH.read_text(encoding="utf-8")
 HEADER = UNO_HEADER_PATH.read_text(encoding="utf-8")
+STANDALONE_TEST = STANDALONE_TEST_PATH.read_text(encoding="utf-8")
+MOTOR_BACKEND = MOTOR_BACKEND_PATH.read_text(encoding="utf-8")
 
 
 def body(source: str, function_name: str) -> str:
@@ -44,9 +48,16 @@ class FirmwareInvariantTests(unittest.TestCase):
         self.assertIn("crc16CcittFalse", HEADER)
         self.assertIn("No raw C/C++ structs", HEADER)
 
-    def test_gateway_owns_effort_and_slew(self):
-        self.assertIn("requested_effort_milli", UNO)
-        self.assertIn("slew_ma_s", UNO)
+    def test_standalone_profile_and_motor_backend_are_separated(self):
+        self.assertIn('#include "StandaloneTestController.h"', UNO)
+        self.assertIn('#include "MksMotorBackend.h"', UNO)
+        self.assertIn("StandaloneTestController", STANDALONE_TEST)
+        self.assertIn("requestedEffortMilli", STANDALONE_TEST)
+        self.assertNotIn("CONTROL_CMD", STANDALONE_TEST)
+        self.assertIn("class MksMotorBackend", MOTOR_BACKEND)
+        self.assertIn("setEffortMilli", MOTOR_BACKEND)
+        self.assertIn("slew_ma_s_", MOTOR_BACKEND)
+        self.assertNotIn("Serial", MOTOR_BACKEND)
         self.assertIn("MessageType::CONTROL_CMD", UNO)
         self.assertNotIn('SET_EFFORT', MKS)
 

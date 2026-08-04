@@ -2,7 +2,8 @@
 #include "BinaryLinkProtocol.h"
 #include "PcAsciiProtocol.h"
 #include "PcBinaryProtocol.h"
-#include "GatewayRuntimeLogic.h"
+#include "StandaloneTestController.h"
+#include "MksMotorBackend.h"
 
 #if defined(ARDUINO_UNO_Q) && !defined(GATEWAY_HOST_TEST)
 #include <zephyr/kernel.h>
@@ -21,7 +22,9 @@
     64-byte default UNO Q Zephyr serial ring buffer.
 
   Ownership:
-    - Gateway owns effort -> Iq mapping, slew, PC session and safety timeout.
+    - StandaloneTestController owns only the local ramp/hold/ramp-down profile.
+    - MksMotorBackend owns the single effort input and deterministic current-target shaping.
+    - Gateway transport owns PC session, acknowledgements and safety timeout.
     - MKS owns SimpleFOC, current control, encoder and hardware output.
     - Initialization is event based. No STATUS polling occurs during alignment.
     - Runtime CONTROL_CMD is sent at 100 Hz and doubles as the MKS heartbeat.
@@ -225,11 +228,8 @@ GatewayMode gateway_mode = GatewayMode::SAFE_IDLE;
 RuntimeState mks_state = RuntimeState::PREINIT;
 FaultCode mks_fault = FaultCode::NONE;
 
-gateway_runtime::TimedTestController timed_test;
-int64_t applied_iq_internal_ua = 0;
-int32_t iq_limit_ma = 1000;
-int32_t slew_ma_s = 300;
-int32_t command_sign = 1;
+standalone_test::StandaloneTestController standalone_test_controller;
+mks_backend::MksMotorBackend motor_backend;
 uint32_t configured_telemetry_ms = 50;
 uint32_t last_control_us = 0;
 uint32_t next_control_us = 0;
@@ -835,7 +835,7 @@ void printGatewayHello() {
 
 void printGatewayStatus() {
   const uint32_t keepalive_ms = readSharedPcKeepalive();
-  const int32_t applied_ma = gateway_runtime::roundUaToMa(applied_iq_internal_ua);
+  const int32_t applied_ma = motor_backend.targetMilliamp();
   char line[pc_ascii::kLineCapacity]{};
   snprintf(line, sizeof(line),
            "GATEWAY_STATUS,state=%s,mks_state=%s,initialized=%d,motor_enabled=%d,"
@@ -843,8 +843,8 @@ void printGatewayStatus() {
            "pc_age_ms=%lu,pending=%d,init_started=%d",
            gatewayModeName(gateway_mode), stateName(mks_state),
            mks_initialized ? 1 : 0, mks_enabled ? 1 : 0, faultName(mks_fault),
-           timed_test.active() ? 1 : 0,
-           gateway_runtime::phaseName(timed_test.phase()),
+           standalone_test_controller.active() ? 1 : 0,
+           standalone_test::phaseName(standalone_test_controller.phase()),
            static_cast<long>(applied_ma),
            static_cast<unsigned long>(modeSendsControl(gateway_mode)
                ? millis() - keepalive_ms : 0),
@@ -910,9 +910,9 @@ void resetTestAndTarget() {
   const bool capture_was_active = test_capture_active;
   unlockShared();
   if (capture_was_active) finishTestCapture();
-  timed_test.reset();
+  standalone_test_controller.reset();
   test_start_event_pending = false;
-  applied_iq_internal_ua = 0;
+  motor_backend.resetTarget();
   last_control_us = micros();
   next_control_us = last_control_us;
   last_control_frame_us = 0;
@@ -1081,7 +1081,7 @@ void abortPendingForStop() {
 
 void requestPriorityStop(uint32_t pc_id, const char* pc_name) {
   abortPendingForStop();
-  const bool test_was_active = timed_test.active();
+  const bool test_was_active = standalone_test_controller.active();
   resetTestAndTarget();
   gateway_mode = GatewayMode::STOPPING;
   priority_stop = PriorityStop{};
@@ -1167,9 +1167,8 @@ void handleControlCommand(const UsbCommand& cmd) {
       sendUsbNack(cmd.id, cmd.name, "INVALID_ENABLE_ENCODING");
       return;
     }
-    iq_limit_ma = cmd.iq_limit_ma;
-    slew_ma_s = cmd.slew_ma_s;
-    command_sign = cmd.command_sign;
+    motor_backend.configure(
+        cmd.iq_limit_ma, cmd.slew_ma_s, cmd.command_sign);
     configured_telemetry_ms = cmd.telemetry_ms;
     resetTestAndTarget();
     gateway_mode = GatewayMode::ENABLE_PENDING;
@@ -1188,7 +1187,7 @@ void handleControlCommand(const UsbCommand& cmd) {
       sendUsbNack(cmd.id, cmd.name, "ENABLE_FIRST");
       return;
     }
-    if (timed_test.active()) {
+    if (standalone_test_controller.active()) {
       sendUsbNack(cmd.id, cmd.name, "TEST_ALREADY_ACTIVE");
       return;
     }
@@ -1201,8 +1200,7 @@ void handleControlCommand(const UsbCommand& cmd) {
       sendUsbNack(cmd.id, cmd.name, "DURATION_RANGE");
       return;
     }
-    iq_limit_ma = cmd.iq_limit_ma;
-    slew_ma_s = cmd.slew_ma_s;
+    motor_backend.configureProfile(cmd.iq_limit_ma, cmd.slew_ma_s);
     lockShared();
     const bool previous_dump_active = test_dump_active || test_data_end_pending;
     unlockShared();
@@ -1211,7 +1209,8 @@ void handleControlCommand(const UsbCommand& cmd) {
       return;
     }
     resetTestCapture();
-    timed_test.start(cmd.effort_milli, cmd.duration_ms, millis());
+    standalone_test_controller.start(
+        cmd.effort_milli, cmd.duration_ms, millis());
     test_start_event_pending = true;
     updateSharedPcKeepalive();
     sendUsbAck(cmd.id, cmd.name, "TEST_ACCEPTED");
@@ -1224,7 +1223,7 @@ void handleControlCommand(const UsbCommand& cmd) {
       sendUsbNack(cmd.id, cmd.name, "ENABLE_FIRST");
       return;
     }
-    const bool active = timed_test.abort(millis());
+    const bool active = standalone_test_controller.abort(millis());
     if (active) test_start_event_pending = false;
     updateSharedPcKeepalive();
     sendUsbAck(cmd.id, cmd.name, active ? "RAMPING_TO_ZERO" : "ALREADY_ZERO");
@@ -1712,23 +1711,23 @@ void serviceMksLinkTimeout() {
   }
 }
 
-void emitTestEvent(gateway_runtime::TestEvent event) {
+void emitTestEvent(standalone_test::TestEvent event) {
   switch (event) {
-    case gateway_runtime::TestEvent::HOLD_STARTED:
+    case standalone_test::TestEvent::HOLD_STARTED:
       sendUsbEvent("INFO", "TEST_HOLD_STARTED", "TARGET_REACHED");
       break;
-    case gateway_runtime::TestEvent::RAMP_DOWN_STARTED:
+    case standalone_test::TestEvent::RAMP_DOWN_STARTED:
       sendUsbEvent("INFO", "TEST_RAMP_DOWN_STARTED", "HOLD_COMPLETE");
       break;
-    case gateway_runtime::TestEvent::COMPLETE:
+    case standalone_test::TestEvent::COMPLETE:
       sendUsbEvent("INFO", "TEST_COMPLETE", "TARGET_ZERO");
       requestTestCaptureFinish();
       break;
-    case gateway_runtime::TestEvent::ABORTED:
+    case standalone_test::TestEvent::ABORTED:
       sendUsbEvent("WARN", "TEST_ABORTED", "TARGET_ZERO");
       requestTestCaptureFinish();
       break;
-    case gateway_runtime::TestEvent::NONE:
+    case standalone_test::TestEvent::NONE:
       break;
   }
 }
@@ -1759,24 +1758,15 @@ void serviceControlStream() {
 
   int32_t requested_effort_milli = 0;
   if (gateway_mode == GatewayMode::ENABLED) {
-    requested_effort_milli = timed_test.requestedEffortMilli();
+    requested_effort_milli =
+        standalone_test_controller.requestedEffortMilli();
   }
-  const int64_t desired_user_ua =
-      static_cast<int64_t>(requested_effort_milli) *
-      static_cast<int64_t>(iq_limit_ma);
-  const int64_t desired_internal_ua = command_sign * desired_user_ua;
-  applied_iq_internal_ua = gateway_runtime::slewTowardUa(
-      applied_iq_internal_ua, desired_internal_ua, slew_ma_s, dt_us);
-  const int64_t absolute_limit_ua = static_cast<int64_t>(abs(iq_limit_ma)) * 1000LL;
-  if (applied_iq_internal_ua > absolute_limit_ua) {
-    applied_iq_internal_ua = absolute_limit_ua;
-  } else if (applied_iq_internal_ua < -absolute_limit_ua) {
-    applied_iq_internal_ua = -absolute_limit_ua;
-  }
+  motor_backend.setEffortMilli(requested_effort_milli);
+  motor_backend.service(dt_us);
 
   uint8_t payload[binary_link::kControlPayloadSize]{};
   Encoder encoder(payload, sizeof(payload));
-  const int32_t target_ma = gateway_runtime::roundUaToMa(applied_iq_internal_ua);
+  const int32_t target_ma = motor_backend.targetMilliamp();
   encoder.putI16(static_cast<int16_t>(constrain(
       target_ma, static_cast<int32_t>(-32768), static_cast<int32_t>(32767))));
   encoder.putU16(0);
@@ -1786,20 +1776,22 @@ void serviceControlStream() {
                  static_cast<uint8_t>(encoder.size()),
                  binary_link::kControlFlagActive)) {
     ++control_frames_sent;
-    if (gateway_mode == GatewayMode::ENABLED && timed_test.active()) {
+    if (gateway_mode == GatewayMode::ENABLED &&
+        standalone_test_controller.active()) {
       if (test_start_event_pending) {
         test_start_event_pending = false;
         char detail[160]{};
         snprintf(detail, sizeof(detail),
                  "EFFORT_MILLI_%ld_HOLD_MS_%lu_IQ_LIMIT_MA_%ld_SLEW_MA_S_%ld",
-                 static_cast<long>(timed_test.effortMilli()),
-                 static_cast<unsigned long>(timed_test.holdMs()),
-                 static_cast<long>(iq_limit_ma),
-                 static_cast<long>(slew_ma_s));
+                 static_cast<long>(standalone_test_controller.effortMilli()),
+                 static_cast<unsigned long>(standalone_test_controller.holdMs()),
+                 static_cast<long>(motor_backend.iqLimitMa()),
+                 static_cast<long>(motor_backend.slewMaPerSecond()));
         sendUsbEvent("INFO", "TEST_STARTED", detail);
       }
-      emitTestEvent(timed_test.update(
-          millis(), applied_iq_internal_ua, desired_internal_ua));
+      emitTestEvent(standalone_test_controller.update(
+          millis(), motor_backend.appliedInternalUa(),
+          motor_backend.desiredInternalUa()));
     }
   }
 }

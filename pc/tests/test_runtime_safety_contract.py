@@ -72,7 +72,7 @@ class RuntimeSafetyContractTests(unittest.TestCase):
         self.assertIn("iq_limit_ma=milli(self.cfg.iq_limit_a)", start)
         self.assertIn("slew_ma_s=milli(self.cfg.current_slew_a_s)", start)
         self.assertNotIn("IQ_LIMIT_EXCEEDS_ENABLED_CEILING", UNO)
-        self.assertIn("iq_limit_ma = cmd.iq_limit_ma", UNO)
+        self.assertIn("motor_backend.configureProfile(cmd.iq_limit_ma, cmd.slew_ma_s)", UNO)
 
     def test_events_are_best_effort_and_request_responses_are_cached(self):
         self.assertIn("uint16_t event_sequence = 0", MKS)

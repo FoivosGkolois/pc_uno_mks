@@ -1,0 +1,50 @@
+PATCH 20 — STEP 1: BEHAVIOR-PRESERVING INTERNAL SEPARATION
+==========================================================
+
+PURPOSE
+-------
+Prepare the working UNO Q tool for later plug-and-play Thesis integration,
+without moving control to the PC and without changing runtime behavior.
+
+WHAT MOVED
+----------
+StandaloneTestController.h now owns only:
+- ramp-up phase
+- hold timing
+- ramp-down phase
+- controlled abort state
+- test phase/events
+
+MksMotorBackend.h now owns only:
+- one requested effort input
+- existing effort-to-current mapping
+- command direction sign
+- existing current slew
+- current target clamp and mA serialization value
+
+UNOQ_UART_MASTER_STEP1.ino remains the gateway transport owner:
+- PC command parsing
+- ACK/NACK
+- retries
+- STOP priority
+- watchdogs
+- 100 Hz CONTROL_CMD transmission
+- telemetry capture/forwarding
+
+UNCHANGED
+---------
+- PC GUI and Python runtime
+- MKS firmware
+- UNO-MKS frame types, payloads and protocol version
+- PC-UNO commands and ACK/NACK behavior
+- test timing and current waveform mathematics
+- 100 Hz scheduler
+- watchdog and safety behavior
+- telemetry fields, logs and plots
+- large test capture behavior
+
+WHY THIS IS SAFE
+----------------
+The calculations were moved without changing their integer arithmetic.
+A deterministic equivalence check compared 400,000 backend update steps
+against the previous inline implementation with exact equality.

@@ -73,6 +73,30 @@ int main() {
   }
   assert(current_ua == -25000);
 
+
+  // The extracted backend keeps exactly the legacy integer mapping and slew.
+  gateway_runtime::MksMotorBackend backend;
+  backend.configure(100, 100, 1);
+  backend.setEffortMilli(1000);
+  for (int i = 0; i < 100; ++i) backend.service(10000);
+  assert(backend.desiredInternalUa() == 100000);
+  assert(backend.appliedInternalUa() == 100000);
+  assert(backend.targetMilliamp() == 100);
+
+  // Test-only profile updates must preserve the configured hardware sign.
+  backend.configure(200, 200, -1);
+  backend.resetTarget();
+  backend.configureProfile(50, 50);
+  backend.setEffortMilli(500);
+  for (int i = 0; i < 50; ++i) backend.service(10000);
+  assert(backend.commandSign() == -1);
+  assert(backend.desiredInternalUa() == -25000);
+  assert(backend.appliedInternalUa() == -25000);
+  assert(backend.targetMilliamp() == -25);
+  backend.resetTarget();
+  assert(backend.requestedEffortMilli() == 0);
+  assert(backend.appliedInternalUa() == 0);
+
   // Starting a second test while one is active is rejected.
   assert(test.start(100, 1000, 0));
   assert(!test.start(200, 1000, 0));

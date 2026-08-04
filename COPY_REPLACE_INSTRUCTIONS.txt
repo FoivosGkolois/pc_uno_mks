@@ -1,21 +1,52 @@
-PATCH 19 — MERGE HELLO + SAFE_SYNC
-Baseline: pc_uno_mks(10).zip, Git f1e08ac (Patch 18 applied)
+PATCH 20 — STEP 1: INTERNAL PROFILE / MOTOR-BACKEND BOUNDARY
+============================================================
+
+BASELINE
+--------
+Apply only on the uploaded post-revert source:
+Git commit f7f2329 — Revert "refactor: move profile to PC using binary latest-effort mailbox"
+This is the working Patch 19 behavior.
 
 COPY / REPLACE
-Extract this ZIP into the root of your current pc_uno_mks folder and replace only the included files.
-Do not delete or replace any other files.
+--------------
+Copy the patch contents into the root of your current pc_uno_mks folder.
+Choose Replace for existing files.
 
-FIRMWARE UPLOAD ORDER
-1. Upload firmware/MKS_UART_SLAVE_STEP1/MKS_UART_SLAVE_STEP1.ino to MKS.
-2. Upload firmware/UNOQ_UART_MASTER_STEP1/UNOQ_UART_MASTER_STEP1.ino to UNO Q.
-3. Start the GUI normally.
+REPLACE:
+1. firmware\UNOQ_UART_MASTER_STEP1\UNOQ_UART_MASTER_STEP1.ino
+2. firmware\UNOQ_UART_MASTER_STEP1\GatewayRuntimeLogic.h
+3. pc\static_check.py
+4. pc\tests\gateway_runtime_logic_test.cpp
+5. pc\tests\test_firmware_invariants.py
+6. pc\tests\test_runtime_safety_contract.py
+7. pc\tests\unoq_gateway_host_compile.cpp
 
-WHY BOTH FIRMWARES
-The internal UNO–MKS startup messages changed from HELLO + SAFE_SYNC to one SYNC request/response.
-Both endpoints must therefore use the included matching BinaryLinkProtocol.h.
+ADD:
+8. firmware\UNOQ_UART_MASTER_STEP1\StandaloneTestController.h
+9. firmware\UNOQ_UART_MASTER_STEP1\MksMotorBackend.h
+
+DELETE:
+None.
+
+UPLOAD
+------
+Upload only:
+firmware\UNOQ_UART_MASTER_STEP1\UNOQ_UART_MASTER_STEP1.ino
+
+to the UNO Q.
+
+Do not upload or change the MKS firmware. The UNO-MKS protocol is unchanged.
+
+LOCAL CHECK
+-----------
+Run:
+02_RUN_TESTS.bat
 
 HARDWARE CHECK
-- Connect once: RESET_SESSION must complete without timeout.
-- GUI must reach CONNECTED — SAFE IDLE directly, without a second HELLO transaction.
-- Initialize, enable at zero, run one short test, then disable.
-- Existing telemetry, plots, STOP and diagnostics behavior must remain unchanged.
+--------------
+1. Connect and initialize normally.
+2. Enable at zero.
+3. Run one short low-current test.
+4. Confirm the same ramp-up, hold and ramp-down timings as before.
+5. Confirm STOP and ABORT behave exactly as before.
+6. Confirm telemetry and plots remain complete.

@@ -12,12 +12,16 @@ MKS_HEADER = ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "BinaryLinkProtocol.h"
 APP = ROOT / "pc" / "app.py"
 CONFIG = ROOT / "config" / "user_settings.json"
 SERIAL_CLIENT = ROOT / "pc" / "serial_client.py"
+STANDALONE_TEST = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "StandaloneTestController.h"
+MOTOR_BACKEND = ROOT / "firmware" / "UNOQ_UART_MASTER_STEP1" / "MksMotorBackend.h"
 
 uno = UNO_PATH.read_text(encoding="utf-8")
 mks = MKS_PATH.read_text(encoding="utf-8")
 header = UNO_HEADER.read_text(encoding="utf-8")
 app = APP.read_text(encoding="utf-8")
 serial_client = SERIAL_CLIENT.read_text(encoding="utf-8")
+standalone_test = STANDALONE_TEST.read_text(encoding="utf-8")
+motor_backend = MOTOR_BACKEND.read_text(encoding="utf-8")
 
 checks: list[tuple[bool, str]] = [
     ("strtok_r" not in uno and "strtof" not in uno,
@@ -29,8 +33,13 @@ checks: list[tuple[bool, str]] = [
      "Every internal frame fits the UNO Q default RX buffer"),
     ("kPcTimeoutMs" in uno and "COMMAND_TIMEOUT_MS" in mks,
      "Two-layer timeout safety"),
-    ("requested_effort_milli" in uno and "MessageType::CONTROL_CMD" in uno,
-     "Gateway owns effort mapping and 100 Hz command stream"),
+    ('#include "StandaloneTestController.h"' in uno and
+     '#include "MksMotorBackend.h"' in uno and
+     "StandaloneTestController" in standalone_test and
+     "class MksMotorBackend" in motor_backend and
+     "setEffortMilli" in motor_backend and
+     "MessageType::CONTROL_CMD" in uno,
+     "Standalone test profile is separated from the MKS motor backend boundary"),
     ("SET_EFFORT" not in mks and "validateLineCrc" not in mks,
      "MKS receives compact current commands, not GUI effort/ASCII frames"),
     ("hardOutputsOff();" in mks and "MOTOR_ENABLED_AT_ZERO" in mks,
@@ -65,9 +74,10 @@ checks: list[tuple[bool, str]] = [
     ("PcBinaryProtocol.h" in uno and "usb_telemetry_queue" not in uno and
      "encodeTelemetryBurst" in uno and "kUsbTelemetryBurstTargetBytes = 768u" in uno and "usb_critical_queue" in uno,
      "PC transport uses compact binary data frames and event-based ASCII control"),
-    ("TimedTestController" in uno and "START_TEST" in uno and
-     "TEST_COMPLETE" in uno,
-     "Timed test state machine runs on UNO Q"),
+    ("standalone_test_controller" in uno and "START_TEST" in uno and
+     "TEST_COMPLETE" in uno and "CONTROL_CMD" not in standalone_test and
+     "Serial" not in motor_backend,
+     "UNO Q keeps behavior while profile and backend responsibilities are isolated"),
     ("FIRST_COMMAND_TIMEOUT_MS" in mks and
      "command_watchdog_armed" in mks and
      "latched_fault_command_age_ms" in mks,

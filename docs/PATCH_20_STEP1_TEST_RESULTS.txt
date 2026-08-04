@@ -1,0 +1,32 @@
+AUTOMATIC CHECKS
+================
+
+Python unittest suite:
+- 84/84 PASS
+
+Strict host compilation:
+- UNO Q gateway translation unit: PASS
+- UNO R4 fallback translation unit: PASS
+- MKS translation unit: PASS
+- Runtime controller/backend C++ unit test: PASS
+
+Behavior equivalence:
+- 400,000 randomized target/slew update steps matched the previous inline
+  implementation exactly.
+
+Protocol / ownership checks:
+- MKS source unchanged: PASS
+- UNO BinaryLinkProtocol.h unchanged: PASS
+- UNO/MKS protocol headers byte-identical: PASS
+- PC app.py runtime unchanged: PASS
+- git diff whitespace check: PASS
+
+Static checks:
+- All architecture/safety checks PASS except the pre-existing user-specific
+  saved effort setting in config/user_settings.json, which is not modified by
+  this patch.
+
+NOT RUN IN THIS ENVIRONMENT
+===========================
+- Real arduino-cli compile for the physical UNO Q core was not available.
+- Hardware motor tests remain required.

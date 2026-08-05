@@ -13,7 +13,7 @@
 // No raw C/C++ structs are sent on the wire.
 namespace binary_link {
 
-constexpr uint8_t kProtocolVersion = 2;
+constexpr uint8_t kProtocolVersion = 3;
 constexpr size_t kHeaderSize = 6;
 constexpr size_t kCrcSize = 2;
 constexpr size_t kMaxPayloadSize = 40;
@@ -33,7 +33,7 @@ constexpr uint8_t kEnablePayloadSize = 6;
 constexpr uint8_t kControlPayloadSize = 4;
 constexpr uint8_t kInitProgressPayloadSize = 5;
 constexpr uint8_t kInitResultPayloadSize = 12;
-constexpr uint8_t kTelemetryPayloadSize = 17;
+constexpr uint8_t kTelemetryPayloadSize = 29;
 constexpr uint8_t kEventPayloadSize = 4;
 constexpr uint8_t kLinkDiagnosticsPayloadSize = 16;
 

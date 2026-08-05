@@ -1,0 +1,7 @@
+1. Κάνε extract το ZIP στο project root.
+2. Επίλεξε Replace/Overwrite για όλα τα αρχεία.
+3. Δεν διαγράφεις κανένα αρχείο.
+4. Κάνε Verify/Upload και στα δύο firmware:
+   - firmware/UNOR4_WIFI_MKS_GATEWAY/UNOR4_WIFI_MKS_GATEWAY.ino
+   - firmware/MKS_UART_SLAVE_STEP1/MKS_UART_SLAVE_STEP1.ino
+5. Τρέξε το GUI και επιβεβαίωσε ότι το default Voltage limit παραμένει 24.0 V.

@@ -28,6 +28,8 @@ class LoggerTests(unittest.TestCase):
             self.assertEqual(rows[0]["seq"], "1")
             self.assertEqual(list(rows[0].keys()), TELEMETRY_FIELDS)
             self.assertNotIn("effort_requested", TELEMETRY_FIELDS)
+            for field in ("uq_v", "ud_v", "uvector_v"):
+                self.assertIn(field, TELEMETRY_FIELDS)
             self.assertTrue((folder / "pc_uno_trace.csv").exists())
             self.assertTrue((folder / "uno_mks_trace.csv").exists())
             with (folder / "pc_uno_trace.csv").open(newline="", encoding="utf-8") as handle:

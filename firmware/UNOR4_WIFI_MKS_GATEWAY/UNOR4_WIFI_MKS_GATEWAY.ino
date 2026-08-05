@@ -130,11 +130,14 @@ struct __attribute__((packed)) TelemetrySample {
   int16_t iq_ma = 0;
   int16_t id_ma = 0;
   int32_t velocity_mrad_s = 0;
+  int32_t uq_mv = 0;
+  int32_t ud_mv = 0;
+  int32_t uvector_mv = 0;
   uint8_t fault = 0;
   uint16_t last_control_sequence = 0;
 };
 
-static_assert(sizeof(TelemetrySample) == 19, "Unexpected telemetry sample size");
+static_assert(sizeof(TelemetrySample) == 31, "Unexpected telemetry sample size");
 
 struct MksLinkDiagnostics {
   bool valid = false;
@@ -477,6 +480,9 @@ bool encodeTelemetryFrame() {
   encoder.putI16(sample.iq_ma);
   encoder.putI16(sample.id_ma);
   encoder.putI32(sample.velocity_mrad_s);
+  encoder.putI32(sample.uq_mv);
+  encoder.putI32(sample.ud_mv);
+  encoder.putI32(sample.uvector_mv);
   encoder.putU8(sample.fault);
   encoder.putU16(sample.last_control_sequence);
   if (!encoder.ok()) {
@@ -859,7 +865,8 @@ bool parseUsbCommand(char* line, UsbCommand& out) {
 }
 
 bool encodeConfig(const UsbCommand& cmd, uint8_t* payload, uint8_t& length) {
-  if (cmd.voltage_limit_mv > 65535 || cmd.alignment_voltage_mv > 65535 ||
+  if (cmd.voltage_limit_mv < 1000 || cmd.voltage_limit_mv > 36000 ||
+      cmd.alignment_voltage_mv > 65535 ||
       cmd.telemetry_ms > 65535 || cmd.foc_period_us == 0) return false;
   Encoder e(payload, binary_link::kMaxPayloadSize);
   e.putU16(static_cast<uint16_t>(cmd.voltage_limit_mv));
@@ -1294,11 +1301,14 @@ void handleTelemetry(const Packet& packet) {
   uint32_t t_ms = 0;
   int16_t target_ma = 0, iq_ma = 0, id_ma = 0;
   int32_t velocity_mrad_s = 0;
+  int32_t uq_mv = 0, ud_mv = 0, uvector_mv = 0;
   uint8_t fault_raw = 0;
   uint16_t last_control_sequence_received = 0;
   if (!d.getU32(t_ms) || !d.getI16(target_ma) || !d.getI16(iq_ma) ||
-      !d.getI16(id_ma) || !d.getI32(velocity_mrad_s) || !d.getU8(fault_raw) ||
-      !d.getU16(last_control_sequence_received) || !d.finished()) return;
+      !d.getI16(id_ma) || !d.getI32(velocity_mrad_s) ||
+      !d.getI32(uq_mv) || !d.getI32(ud_mv) || !d.getI32(uvector_mv) ||
+      !d.getU8(fault_raw) || !d.getU16(last_control_sequence_received) ||
+      !d.finished()) return;
 
   if (mks_telemetry_sequence_seen) {
     const uint16_t expected = static_cast<uint16_t>(last_mks_telemetry_sequence + 1u);
@@ -1318,6 +1328,9 @@ void handleTelemetry(const Packet& packet) {
   sample.iq_ma = iq_ma;
   sample.id_ma = id_ma;
   sample.velocity_mrad_s = velocity_mrad_s;
+  sample.uq_mv = uq_mv;
+  sample.ud_mv = ud_mv;
+  sample.uvector_mv = uvector_mv;
   sample.fault = fault_raw;
   sample.last_control_sequence = last_control_sequence_received;
   if (enqueueTelemetrySample(sample)) {

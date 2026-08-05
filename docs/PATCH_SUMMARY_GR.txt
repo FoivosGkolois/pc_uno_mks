@@ -1,0 +1,18 @@
+PATCH: 36 V voltage-limit ceiling + DQ voltage selector swatches
+
+Αλλαγές:
+- Μέγιστο επιτρεπόμενο voltage_limit: 36.0 V στο PC config validation.
+- Μέγιστο επιτρεπόμενο voltage_limit: 36000 mV στο UNO R4 gateway.
+- Μέγιστο επιτρεπόμενο voltage_limit: 36000 mV στο MKS firmware.
+- Το config/user_settings.json δεν αλλάζει: default voltage_limit_v παραμένει 24.0 V.
+- Αφαιρέθηκε το legend μέσα από το DQ voltage plot.
+- Προστέθηκε λεπτή χρωματιστή γραμμή δίπλα σε κάθε selector Uq/Ud/Uvector/Velocity.
+- Δεν αλλάζουν control, PI, current limits, telemetry semantics ή safety flow.
+
+Validation:
+- 74 targeted regression tests passed.
+- Python syntax compile passed through the test suite.
+- R4 and MKS host compile tests passed.
+
+Known baseline note:
+- Το πλήρες static_check του source παραμένει αποτυχημένο επειδή το υπάρχον user_settings.json έχει effort=1.0, ενώ το static invariant περιμένει effort=0.0. Αυτό δεν τροποποιήθηκε από το παρόν patch.

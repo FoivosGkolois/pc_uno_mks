@@ -50,6 +50,18 @@ class GuiStructureTests(unittest.TestCase):
         self.assertIn('"START_TEST"', self.source)
         self.assertIn('"ABORT_TEST"', self.source)
 
+    def test_voltage_diagnostics_tab_exists(self):
+        for text in ("DQ voltage", "Uvector", "voltage_line_enabled",
+                     "voltage_line_specs", "create_line",
+                     "uq_mv", "ud_mv", "uvector_mv"):
+            self.assertIn(text, self.source)
+
+    def test_voltage_plot_uses_selector_swatches_not_legend(self):
+        redraw_start = self.source.index("self.voltage_ax.clear()")
+        redraw_end = self.source.index("self.voltage_fig.tight_layout()", redraw_start)
+        voltage_redraw = self.source[redraw_start:redraw_end]
+        self.assertNotIn("self.voltage_ax.legend", voltage_redraw)
+
     def test_keepalive_exists(self):
         serial_source = SERIAL_CLIENT.read_text(encoding="utf-8")
         self.assertIn('KEEPALIVE_LINE = "CMD,id=0,name=KEEPALIVE"', serial_source)

@@ -116,7 +116,7 @@ class FirmwareInvariantTests(unittest.TestCase):
         self.assertNotIn("last_diagnostics_ms", communication)
         self.assertNotIn("sendLinkDiagnostics", communication)
         self.assertIn("case MessageType::LINK_DIAGNOSTICS_REQ", MKS)
-        self.assertIn("kProtocolVersion = 2", HEADER)
+        self.assertIn("kProtocolVersion = 3", HEADER)
 
     def test_usb_transport_is_compact_event_driven_and_command_first(self):
         self.assertIn('#include "PcBinaryProtocol.h"', UNO)
@@ -133,6 +133,20 @@ class FirmwareInvariantTests(unittest.TestCase):
         usb = body(UNO, "serviceUsbOutput")
         for forbidden in ("delay(", "flush(", "while ("):
             self.assertNotIn(forbidden, usb)
+
+    def test_voltage_limit_is_36_v_end_to_end(self):
+        self.assertIn("cmd.voltage_limit_mv > 36000", UNO)
+        self.assertIn("cfg.voltage_limit_mv <= 36000", MKS)
+
+    def test_voltage_telemetry_is_end_to_end(self):
+        mks = MKS
+        self.assertIn("e.putI32(s.uq_mv)", mks)
+        self.assertIn("e.putI32(s.ud_mv)", mks)
+        self.assertIn("e.putI32(s.uvector_mv)", mks)
+        self.assertIn("hypotf(motor.voltage.q, motor.voltage.d)", mks)
+        self.assertIn("encoder.putI32(sample.uq_mv)", UNO)
+        self.assertIn("encoder.putI32(sample.ud_mv)", UNO)
+        self.assertIn("encoder.putI32(sample.uvector_mv)", UNO)
 
 
 if __name__ == "__main__":

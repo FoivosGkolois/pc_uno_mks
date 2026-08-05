@@ -1,18 +1,4 @@
-56 targeted regression tests passed.
+73 tests passed.
 
-Covered:
-- new MotorConfiguration payload generation
-- link_dq remains PC-only
-- config validation
-- GUI structure
-- protocol parsing/encoding
-- UNO R4 host compile
-- MKS host compile
-- runtime safety contract
-- control semantics
-- workflow simulation
-
-Static check note:
-pc/static_check.py still reports the pre-existing obsolete invariant
-"FOC period has no arbitrary firmware floor and uses u32 transport".
-This conflicts with the already-approved hardcoded 250 us FOC period from the previous strip-down patch and is not changed here.
+Command:
+python -m pytest -q pc/tests/test_motor_configuration.py pc/tests/test_standalone_test_configuration.py pc/tests/test_gui_structure.py pc/tests/test_config.py pc/tests/test_protocol.py pc/tests/test_runtime_safety_contract.py pc/tests/test_workflow_simulation.py pc/tests/test_logger.py pc/tests/test_binary_stream_protocol.py pc/tests/test_unor4_host_compile.py pc/tests/test_mks_host_compile.py pc/tests/test_firmware_invariants.py pc/tests/test_gateway_runtime_logic.py pc/tests/test_control_semantics.py

@@ -1,29 +1,24 @@
-PATCH: MotorConfiguration block
+PATCH: Standalone Test Configuration Block
 
 Στόχος:
-Συγκέντρωση όλων των μόνιμων motor configuration values που στέλνονται από το PC προς το UNO R4/MKS σε ένα καθαρό block, χωρίς αλλαγή runtime συμπεριφοράς ή protocol.
+Να συγκεντρωθούν τα προσωρινά standalone test settings σε ξεχωριστό PC-side block, χωρίς αλλαγή runtime συμπεριφοράς.
 
 Νέο block:
-pc/motor_configuration.py
-
-Περιέχει μόνο:
-- voltage_limit_v
-- q-axis P / I / Tf
-- d-axis P / I / Tf
-- iq_limit_a
-
-Δεν περιέχει:
-- link_dq (μένει καθαρά PC-side convenience)
 - effort
 - test duration
 - current slew
-- timed-test logic
 
-Αλλαγές:
-- CONFIG_INIT payload πλέον παράγεται από MotorConfiguration.
-- APPLY_PI payload πλέον παράγεται από MotorConfiguration.
-- Το iq_limit του ENABLE πλέον παράγεται από MotorConfiguration.
-- Slew και timed-test settings παραμένουν ακριβώς όπως πριν.
-- Δεν αλλάζει κανένα firmware αρχείο.
-- Δεν αλλάζει το binary/ASCII protocol.
-- Δεν αλλάζει το safety flow.
+Παραμένουν εκτός του block:
+- voltage limit
+- current PI/filter
+- current limit
+- Link d/q gains
+
+Δεν αλλάζουν:
+- firmware
+- binary/ASCII protocol
+- safety flow
+- telemetry
+- GUI behavior
+- effort/current mapping
+- slew implementation

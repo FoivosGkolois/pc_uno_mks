@@ -63,6 +63,12 @@ class GuiStructureTests(unittest.TestCase):
             self.assertNotIn(removed, self.source)
         self.assertIn("Link d/q gains", self.source)
 
+    def test_standalone_test_block_is_explicitly_separated(self):
+        self.assertIn("StandaloneTestConfiguration", self.source)
+        self.assertIn("_standalone_test_configuration", self.source)
+        self.assertIn(".start_fields()", self.source)
+        self.assertIn(".enable_fields()", self.source)
+
     def test_keepalive_exists(self):
         serial_source = SERIAL_CLIENT.read_text(encoding="utf-8")
         self.assertIn('KEEPALIVE_LINE = "CMD,id=0,name=KEEPALIVE"', serial_source)

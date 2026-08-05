@@ -10,6 +10,7 @@ UNO = (ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "UNOR4_WIFI_MKS_GATEWAY.in
 APP = (ROOT / "pc" / "app.py").read_text(encoding="utf-8")
 SERIAL_CLIENT = (ROOT / "pc" / "serial_client.py").read_text(encoding="utf-8")
 CONFIG_MODEL = (ROOT / "pc" / "config_model.py").read_text(encoding="utf-8")
+STANDALONE_TEST_CONFIG = (ROOT / "pc" / "standalone_test_configuration.py").read_text(encoding="utf-8")
 
 
 def function_body(source: str, function_name: str) -> str:
@@ -68,10 +69,12 @@ class RuntimeSafetyContractTests(unittest.TestCase):
 
     def test_start_test_carries_complete_test_parameters(self):
         start = APP[APP.index("    def start_test"):APP.index("    def _after_test_request")]
-        self.assertIn("effort_milli=milli(self.cfg.effort)", start)
-        self.assertIn("duration_ms=round(self.cfg.test_duration_s * 1000.0)", start)
-        self.assertIn("iq_limit_ma=milli(self.cfg.iq_limit_a)", start)
-        self.assertIn("slew_ma_s=milli(self.cfg.current_slew_a_s)", start)
+        self.assertIn("self._standalone_test_configuration().start_fields()", start)
+        self.assertIn("self._motor_configuration().enable_fields()", start)
+        self.assertIn('"effort_milli": milli(self.effort)', STANDALONE_TEST_CONFIG)
+        self.assertIn('"duration_ms": round(self.test_duration_s * 1000.0)', STANDALONE_TEST_CONFIG)
+        self.assertIn('"slew_ma_s": milli(self.current_slew_a_s)', STANDALONE_TEST_CONFIG)
+        self.assertNotIn("iq_limit_a", STANDALONE_TEST_CONFIG)
         self.assertNotIn("IQ_LIMIT_EXCEEDS_ENABLED_CEILING", UNO)
         self.assertIn("motor_backend.configureProfile(cmd.iq_limit_ma, cmd.slew_ma_s)", UNO)
 

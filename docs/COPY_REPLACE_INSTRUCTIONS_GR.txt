@@ -1,17 +1,19 @@
-ΠΡΟΫΠΟΘΕΣΗ:
-Έχει ήδη εφαρμοστεί το προηγούμενο patch:
-pc_uno_mks_FIRST_STRIP_FIXED_SETTINGS_PATCH.zip
+ΠΡΟΑΠΑΙΤΟΥΜΕΝΟ:
+Να έχει ήδη εφαρμοστεί το προηγούμενο MotorConfiguration block patch.
 
-ΑΝΤΙΓΡΑΦΗ:
-1. Κλείσε το GUI.
-2. Άνοιξε τη ρίζα του pc_uno_mks project.
-3. Αντέγραψε και αντικατάστησε:
+ΑΝΤΙΚΑΤΑΣΤΑΣΗ:
+1. Αντικατάστησε:
    - pc/app.py
-4. Αντέγραψε ως νέα αρχεία:
-   - pc/motor_configuration.py
-   - pc/tests/test_motor_configuration.py
-5. Δεν διαγράφεται κανένα αρχείο.
-6. Δεν απαιτείται νέο firmware upload, επειδή το patch είναι αποκλειστικά PC-side refactor.
+   - pc/tests/test_gui_structure.py
+   - pc/tests/test_runtime_safety_contract.py
 
-ΕΛΕΓΧΟΣ:
-python -m pytest -q pc/tests/test_motor_configuration.py pc/tests/test_config.py pc/tests/test_gui_structure.py pc/tests/test_protocol.py pc/tests/test_binary_stream_protocol.py pc/tests/test_unor4_host_compile.py pc/tests/test_mks_host_compile.py pc/tests/test_runtime_safety_contract.py pc/tests/test_control_semantics.py pc/tests/test_workflow_simulation.py
+ΠΡΟΣΘΗΚΗ:
+2. Πρόσθεσε:
+   - pc/standalone_test_configuration.py
+   - pc/tests/test_standalone_test_configuration.py
+
+ΔΙΑΓΡΑΦΕΣ:
+- Καμία.
+
+FIRMWARE UPLOAD:
+- Δεν απαιτείται. Το patch είναι μόνο PC-side.

@@ -13,12 +13,14 @@ from matplotlib.figure import Figure
 if __package__:
     from .config_model import ToolConfig, load_config, save_config
     from .motor_configuration import MotorConfiguration
+    from .standalone_test_configuration import StandaloneTestConfiguration
     from .protocol import build_command, milli, parse_line
     from .serial_client import SerialClient
     from .session_logger import SessionLogger
 else:
     from config_model import ToolConfig, load_config, save_config
     from motor_configuration import MotorConfiguration
+    from standalone_test_configuration import StandaloneTestConfiguration
     from protocol import build_command, milli, parse_line
     from serial_client import SerialClient
     from session_logger import SessionLogger
@@ -469,6 +471,9 @@ class RuntimeApp(tk.Tk):
     def _motor_configuration(self) -> MotorConfiguration:
         return MotorConfiguration.from_tool_config(self.cfg)
 
+    def _standalone_test_configuration(self) -> StandaloneTestConfiguration:
+        return StandaloneTestConfiguration.from_tool_config(self.cfg)
+
     def initialize_foc(self):
         try:
             if not self.client.connected:
@@ -550,7 +555,7 @@ class RuntimeApp(tk.Tk):
             self._send(
                 "ENABLE", on_ack=self._after_enable,
                 **self._motor_configuration().enable_fields(),
-                slew_ma_s=milli(self.cfg.current_slew_a_s),
+                **self._standalone_test_configuration().enable_fields(),
             )
             self.status_var.set("ENABLING AT ZERO")
         except Exception as exc:
@@ -573,10 +578,8 @@ class RuntimeApp(tk.Tk):
             self._save_current_config()
             self._send(
                 "START_TEST", on_ack=self._after_test_request,
-                effort_milli=milli(self.cfg.effort),
-                duration_ms=round(self.cfg.test_duration_s * 1000.0),
-                iq_limit_ma=milli(self.cfg.iq_limit_a),
-                slew_ma_s=milli(self.cfg.current_slew_a_s),
+                **self._standalone_test_configuration().start_fields(),
+                **self._motor_configuration().enable_fields(),
             )
             self.status_var.set("TEST REQUESTED")
         except Exception as exc:

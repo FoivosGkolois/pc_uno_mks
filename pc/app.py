@@ -196,21 +196,13 @@ class RuntimeApp(tk.Tk):
         init.grid(row=0, column=0, sticky="ew", pady=4)
         init.columnconfigure(1, weight=1)
         self._entry(init, 0, "voltage_limit_v", "Voltage limit [V]")
-        self._entry(init, 1, "alignment_voltage_v", "Alignment voltage [V]")
-        self._entry(init, 2, "foc_period_us", "Fast FOC period [µs]")
-        ttk.Label(init, text="PWM modulation").grid(row=3, column=0, sticky="w", padx=6, pady=3)
-        self.vars["modulation"] = tk.StringVar()
-        ttk.Combobox(init, textvariable=self.vars["modulation"], state="readonly",
-                     values=["SinePWM", "SpaceVectorPWM"]).grid(
-            row=3, column=1, sticky="ew", padx=6, pady=3
-        )
         self.init_button = ttk.Button(init, text="APPLY CONFIG + INITIALIZE FOC",
                                       command=self.initialize_foc)
-        self.init_button.grid(row=4, column=0, columnspan=2, sticky="ew", padx=6, pady=7)
+        self.init_button.grid(row=1, column=0, columnspan=2, sticky="ew", padx=6, pady=7)
         ttk.Label(init,
                   text="Alignment may move the rotor. Successful init ends with the motor disabled.",
                   style="Muted.TLabel", wraplength=390).grid(
-            row=5, column=0, columnspan=2, sticky="w", padx=6, pady=(0, 7)
+            row=2, column=0, columnspan=2, sticky="w", padx=6, pady=(0, 7)
         )
 
         pi = ttk.Labelframe(parent, text="2. Current-mode PI")
@@ -252,31 +244,27 @@ class RuntimeApp(tk.Tk):
         self._entry(manual, 1, "test_duration_s", "Target hold duration [s]")
         self._entry(manual, 2, "iq_limit_a", "User Iq limit [A]")
         self._entry(manual, 3, "current_slew_a_s", "Iq slew [A/s]")
-        self._entry(manual, 4, "command_sign", "Command direction sign")
-        self._entry(manual, 5, "display_velocity_sign", "Displayed velocity sign")
-        self._entry(manual, 6, "telemetry_ms", "Telemetry period [ms]")
-
         ttk.Button(manual, text="ENABLE MOTOR AT ZERO", command=self.enable_motor).grid(
-            row=7, column=0, columnspan=2, sticky="ew", padx=6, pady=(7, 3)
+            row=4, column=0, columnspan=2, sticky="ew", padx=6, pady=(7, 3)
         )
         ttk.Button(manual, text="START TIMED TEST", command=self.start_test).grid(
-            row=8, column=0, columnspan=2, sticky="ew", padx=6, pady=3
+            row=5, column=0, columnspan=2, sticky="ew", padx=6, pady=3
         )
         ttk.Button(manual, text="ABORT TEST — RAMP TO ZERO", command=self.abort_test).grid(
-            row=9, column=0, columnspan=2, sticky="ew", padx=6, pady=3
+            row=6, column=0, columnspan=2, sticky="ew", padx=6, pady=3
         )
         ttk.Button(manual, text="DISABLE MOTOR", command=self.disable_motor).grid(
-            row=10, column=0, columnspan=2, sticky="ew", padx=6, pady=3
+            row=7, column=0, columnspan=2, sticky="ew", padx=6, pady=3
         )
         ttk.Button(manual, text="RESET LATCHED FAULT", command=self.reset_fault).grid(
-            row=11, column=0, columnspan=2, sticky="ew", padx=6, pady=(3, 7)
+            row=8, column=0, columnspan=2, sticky="ew", padx=6, pady=(3, 7)
         )
         ttk.Label(
             manual,
             text="The PC sends the test parameters once. UNO R4 runs ramp-up, hold and ramp-down "
                  "and sends bounded Iq commands to MKS at 100 Hz.",
             style="Muted.TLabel", wraplength=390,
-        ).grid(row=12, column=0, columnspan=2, sticky="w", padx=6, pady=(0, 7))
+        ).grid(row=9, column=0, columnspan=2, sticky="w", padx=6, pady=(0, 7))
 
     def _build_right(self, parent):
         parent.rowconfigure(1, weight=1)
@@ -336,9 +324,6 @@ class RuntimeApp(tk.Tk):
     def _read_config(self) -> ToolConfig:
         cfg = ToolConfig(
             voltage_limit_v=float(self.vars["voltage_limit_v"].get()),
-            alignment_voltage_v=float(self.vars["alignment_voltage_v"].get()),
-            foc_period_us=int(self.vars["foc_period_us"].get()),
-            modulation=str(self.vars["modulation"].get()),
             link_dq=bool(self.link_dq.get()),
             p_q=float(self.vars["p_q"].get()),
             i_q=float(self.vars["i_q"].get()),
@@ -350,9 +335,6 @@ class RuntimeApp(tk.Tk):
             test_duration_s=float(self.vars["test_duration_s"].get()),
             iq_limit_a=float(self.vars["iq_limit_a"].get()),
             current_slew_a_s=float(self.vars["current_slew_a_s"].get()),
-            command_sign=int(self.vars["command_sign"].get()),
-            display_velocity_sign=int(self.vars["display_velocity_sign"].get()),
-            telemetry_ms=int(self.vars["telemetry_ms"].get()),
         )
         cfg.validate()
         return cfg
@@ -503,11 +485,6 @@ class RuntimeApp(tk.Tk):
             self._save_current_config()
             fields = {
                 "voltage_limit_mv": milli(self.cfg.voltage_limit_v),
-                "alignment_voltage_mv": milli(self.cfg.alignment_voltage_v),
-                "foc_period_us": self.cfg.foc_period_us,
-                "modulation": self.cfg.modulation_code,
-                "telemetry_ms": self.cfg.telemetry_ms,
-                "display_angle_sign": 1,
                 **self._pi_fields(),
             }
             self._send("CONFIG_INIT", on_ack=self._after_init_config, **fields)
@@ -578,9 +555,6 @@ class RuntimeApp(tk.Tk):
                 "ENABLE", on_ack=self._after_enable,
                 iq_limit_ma=milli(self.cfg.iq_limit_a),
                 slew_ma_s=milli(self.cfg.current_slew_a_s),
-                command_sign=self.cfg.command_sign,
-                display_angle_sign=1,
-                telemetry_ms=self.cfg.telemetry_ms,
             )
             self.status_var.set("ENABLING AT ZERO")
         except Exception as exc:
@@ -1109,7 +1083,7 @@ class RuntimeApp(tk.Tk):
             color="#1f77b4",
         )[0]
         displayed_velocity = [
-            self.cfg.display_velocity_sign * value for value in self.velocity
+            value for value in self.velocity
         ]
         velocity_line = self.command_velocity_ax.plot(
             self.t,

@@ -63,6 +63,18 @@ class FirmwareInvariantTests(unittest.TestCase):
         self.assertIn("MessageType::CONTROL_CMD", UNO)
         self.assertNotIn('SET_EFFORT', MKS)
 
+
+    def test_fixed_motor_settings_are_canonical(self):
+        self.assertIn("kFixedAlignmentVoltageMv = 2000", UNO)
+        self.assertIn("kFixedFocPeriodUs = 250", UNO)
+        self.assertIn("kFixedTelemetryMs = 10", UNO)
+        self.assertIn("kFixedModulation = 1", UNO)
+        self.assertIn("kFixedMotorPolarity = 1", UNO)
+        self.assertIn("FIXED_ALIGNMENT_VOLTAGE_MV = 2000", MKS)
+        self.assertIn("FIXED_FOC_PERIOD_US = 250", MKS)
+        self.assertIn("FIXED_TELEMETRY_MS = 10", MKS)
+        self.assertIn("FOCModulationType::SpaceVectorPWM", MKS)
+
     def test_both_watchdogs_exist(self):
         self.assertIn("kPcTimeoutMs", UNO)
         self.assertIn("COMMAND_TIMEOUT_MS", MKS)

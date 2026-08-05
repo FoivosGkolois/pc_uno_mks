@@ -50,6 +50,19 @@ class GuiStructureTests(unittest.TestCase):
         self.assertIn('"START_TEST"', self.source)
         self.assertIn('"ABORT_TEST"', self.source)
 
+
+    def test_hardware_fixed_settings_are_not_user_controls(self):
+        for removed in (
+            "Alignment voltage [V]",
+            "Fast FOC period [µs]",
+            "PWM modulation",
+            "Command direction sign",
+            "Displayed velocity sign",
+            "Telemetry period [ms]",
+        ):
+            self.assertNotIn(removed, self.source)
+        self.assertIn("Link d/q gains", self.source)
+
     def test_keepalive_exists(self):
         serial_source = SERIAL_CLIENT.read_text(encoding="utf-8")
         self.assertIn('KEEPALIVE_LINE = "CMD,id=0,name=KEEPALIVE"', serial_source)

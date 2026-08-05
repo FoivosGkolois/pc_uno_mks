@@ -1,8 +1,5 @@
 {
   "voltage_limit_v": 24.0,
-  "alignment_voltage_v": 3.0,
-  "foc_period_us": 250,
-  "modulation": "SpaceVectorPWM",
   "link_dq": true,
   "p_q": 100.0,
   "i_q": 20.0,
@@ -13,8 +10,5 @@
   "effort": 0.0,
   "test_duration_s": 3.0,
   "iq_limit_a": 3.6,
-  "current_slew_a_s": 8.0,
-  "command_sign": 1,
-  "display_velocity_sign": 1,
-  "telemetry_ms": 10
+  "current_slew_a_s": 8.0
 }

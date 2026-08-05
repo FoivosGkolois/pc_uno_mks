@@ -1,4 +1,8 @@
-Python unit tests: 81/81 PASS.
-Static checks: all communication/safety checks PASS.
-Known pre-existing static-check failure remains: saved default effort in config/user_settings.json is non-zero.
-Hardware validation required: consecutive tests followed immediately by DISABLE.
+Automatic checks:
+- 68 targeted regression tests passed.
+- Python syntax check passed for pc/app.py and pc/config_model.py.
+- UNO R4 host compile test passed.
+- MKS host compile test passed.
+
+Known baseline issue:
+- Full pytest collection still fails on obsolete UNO Q test files that reference removed UNO Q firmware. Not changed in this patch.

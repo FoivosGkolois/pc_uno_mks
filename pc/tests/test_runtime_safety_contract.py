@@ -57,7 +57,8 @@ class RuntimeSafetyContractTests(unittest.TestCase):
         telemetry = function_body(MKS, "sendTelemetry")
         self.assertNotIn("ResponseCache", telemetry)
         self.assertNotIn("return;", telemetry.split("const TelemetrySnapshot", 1)[0])
-        self.assertIn("10 <= self.telemetry_ms <= 1000", CONFIG_MODEL)
+        self.assertIn("kFixedTelemetryMs = 10", UNO)
+        self.assertIn("FIXED_TELEMETRY_MS = 10", MKS)
 
     def test_telemetry_sequence_supports_drop_detection(self):
         self.assertIn("++telemetry_sequence", MKS)

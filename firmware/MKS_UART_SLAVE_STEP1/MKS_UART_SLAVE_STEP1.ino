@@ -63,6 +63,11 @@ constexpr int32_t ABS_CURRENT_MA = 7000;
 constexpr uint32_t COMMAND_TIMEOUT_MS = 200;
 constexpr uint32_t FIRST_COMMAND_TIMEOUT_MS = 500;
 constexpr uint32_t MOTION_PERIOD_US = 1000;
+constexpr uint32_t FIXED_ALIGNMENT_VOLTAGE_MV = 2000;
+constexpr uint32_t FIXED_FOC_PERIOD_US = 250;
+constexpr uint32_t FIXED_TELEMETRY_MS = 10;
+constexpr int32_t FIXED_MOTOR_POLARITY = 1;
+constexpr int32_t FIXED_DISPLAY_VELOCITY_SIGN = 1;
 constexpr uint32_t MIN_TELEMETRY_MS = 10;
 constexpr uint32_t MAX_TELEMETRY_MS = 1000;
 constexpr uint32_t FOC_STACK = 8192;
@@ -81,11 +86,11 @@ struct CurrentPI {
 
 struct InitConfig {
   uint32_t voltage_limit_mv = 22000;
-  uint32_t alignment_voltage_mv = 3000;
-  uint32_t foc_period_us = 500;
-  int32_t modulation = 1;  // 0=SinePWM, 1=SpaceVectorPWM
-  uint32_t telemetry_ms = 50;
-  int32_t display_angle_sign = -1;
+  uint32_t alignment_voltage_mv = limits::FIXED_ALIGNMENT_VOLTAGE_MV;
+  uint32_t foc_period_us = limits::FIXED_FOC_PERIOD_US;
+  int32_t modulation = 1;  // hardcoded SpaceVectorPWM
+  uint32_t telemetry_ms = limits::FIXED_TELEMETRY_MS;
+  int32_t display_angle_sign = limits::FIXED_DISPLAY_VELOCITY_SIGN;
   CurrentPI pi;
 };
 
@@ -102,9 +107,9 @@ struct ControlCommand {
   MessageType request_type = MessageType::STOP_REQ;
   CurrentPI pi;
   int32_t iq_limit_ma = 1000;
-  int32_t command_sign = 1;
-  int32_t display_angle_sign = -1;
-  uint32_t telemetry_ms = 50;
+  int32_t command_sign = limits::FIXED_MOTOR_POLARITY;
+  int32_t display_angle_sign = limits::FIXED_DISPLAY_VELOCITY_SIGN;
+  uint32_t telemetry_ms = limits::FIXED_TELEMETRY_MS;
 };
 
 struct ControlResponse {
@@ -181,7 +186,7 @@ RuntimeState runtime_state = RuntimeState::PREINIT;
 FaultCode fault_code = FaultCode::NONE;
 bool motor_enabled = false;
 int32_t iq_limit_ma = 1000;
-int32_t command_sign = 1;
+int32_t command_sign = limits::FIXED_MOTOR_POLARITY;
 int32_t target_internal_ma = 0;
 uint32_t last_target_ms = 0;
 uint32_t enable_wait_started_ms = 0;
@@ -395,9 +400,7 @@ void configureMotorBeforeInit() {
   driver.voltage_limit = init_cfg.voltage_limit_mv / 1000.0f;
   motor.controller = MotionControlType::torque;
   motor.torque_controller = TorqueControlType::voltage;
-  motor.foc_modulation = init_cfg.modulation == 1
-      ? FOCModulationType::SpaceVectorPWM
-      : FOCModulationType::SinePWM;
+  motor.foc_modulation = FOCModulationType::SpaceVectorPWM;
   motor.voltage_limit = init_cfg.voltage_limit_mv / 1000.0f;
   motor.current_limit = limits::ABS_CURRENT_MA / 1000.0f;
   motor.voltage_sensor_align = init_cfg.alignment_voltage_mv / 1000.0f;
@@ -875,11 +878,11 @@ void handlePacket(const Packet& packet) {
         break;
       }
       candidate.voltage_limit_mv = voltage_limit_mv;
-      candidate.alignment_voltage_mv = alignment_voltage_mv;
-      candidate.foc_period_us = foc_period_us;
-      candidate.telemetry_ms = telemetry_ms;
-      candidate.modulation = modulation;
-      candidate.display_angle_sign = display_angle_sign;
+      candidate.alignment_voltage_mv = limits::FIXED_ALIGNMENT_VOLTAGE_MV;
+      candidate.foc_period_us = limits::FIXED_FOC_PERIOD_US;
+      candidate.telemetry_ms = limits::FIXED_TELEMETRY_MS;
+      candidate.modulation = 1;
+      candidate.display_angle_sign = limits::FIXED_DISPLAY_VELOCITY_SIGN;
       if (initialization_complete || runtime_started) {
         sendNack(packet.sequence, packet.type, ReasonCode::ALREADY_INITIALIZED);
       } else if (!validateInitConfig(candidate)) {
@@ -968,9 +971,9 @@ void handlePacket(const Packet& packet) {
         command.sequence = packet.sequence;
         command.request_type = packet.type;
         command.iq_limit_ma = limit_ma;
-        command.command_sign = cmd_sign;
-        command.display_angle_sign = angle_sign;
-        command.telemetry_ms = telemetry_ms;
+        command.command_sign = limits::FIXED_MOTOR_POLARITY;
+        command.display_angle_sign = limits::FIXED_DISPLAY_VELOCITY_SIGN;
+        command.telemetry_ms = limits::FIXED_TELEMETRY_MS;
         queueControl(command, packet.type);
       }
       break;

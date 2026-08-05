@@ -47,6 +47,12 @@ using binary_link::RuntimeState;
 constexpr uint32_t kUsbBaud = 115200;
 constexpr uint32_t kLinkBaud = 230400;
 constexpr uint32_t kControlPeriodUs = 10000;  // 100 Hz
+constexpr uint16_t kFixedAlignmentVoltageMv = 2000;
+constexpr uint32_t kFixedFocPeriodUs = 250;
+constexpr uint16_t kFixedTelemetryMs = 10;
+constexpr uint8_t kFixedModulation = 1;  // SpaceVectorPWM
+constexpr int8_t kFixedMotorPolarity = 1;
+constexpr int8_t kFixedDisplayVelocitySign = 1;
 constexpr uint32_t kPcTimeoutMs = 3500;
 constexpr uint32_t kMksLinkTimeoutMs = 500;
 constexpr uint32_t kTransactionRetryMs = 350;
@@ -200,7 +206,7 @@ FaultCode mks_fault = FaultCode::NONE;
 
 standalone_test::StandaloneTestController standalone_test_controller;
 mks_backend::MksMotorBackend motor_backend;
-uint32_t configured_telemetry_ms = 50;
+uint32_t configured_telemetry_ms = kFixedTelemetryMs;
 uint32_t last_control_us = 0;
 uint32_t next_control_us = 0;
 uint32_t last_control_frame_us = 0;
@@ -859,21 +865,20 @@ bool parseUsbCommand(char* line, UsbCommand& out) {
 }
 
 bool encodeConfig(const UsbCommand& cmd, uint8_t* payload, uint8_t& length) {
-  if (cmd.voltage_limit_mv > 65535 || cmd.alignment_voltage_mv > 65535 ||
-      cmd.telemetry_ms > 65535 || cmd.foc_period_us == 0) return false;
+  if (cmd.voltage_limit_mv > 65535) return false;
   Encoder e(payload, binary_link::kMaxPayloadSize);
   e.putU16(static_cast<uint16_t>(cmd.voltage_limit_mv));
-  e.putU16(static_cast<uint16_t>(cmd.alignment_voltage_mv));
-  e.putU32(cmd.foc_period_us);
-  e.putU16(static_cast<uint16_t>(cmd.telemetry_ms));
+  e.putU16(kFixedAlignmentVoltageMv);
+  e.putU32(kFixedFocPeriodUs);
+  e.putU16(kFixedTelemetryMs);
   e.putI32(cmd.p_q_milli);
   e.putI32(cmd.i_q_milli);
   e.putU32(cmd.tf_q_us);
   e.putI32(cmd.p_d_milli);
   e.putI32(cmd.i_d_milli);
   e.putU32(cmd.tf_d_us);
-  e.putU8(static_cast<uint8_t>(cmd.modulation));
-  e.putI8(static_cast<int8_t>(cmd.display_angle_sign));
+  e.putU8(kFixedModulation);
+  e.putI8(kFixedDisplayVelocitySign);
   length = static_cast<uint8_t>(e.size());
   return e.ok() && length == binary_link::kConfigInitPayloadSize;
 }
@@ -891,13 +896,12 @@ bool encodePI(const UsbCommand& cmd, uint8_t* payload, uint8_t& length) {
 }
 
 bool encodeEnable(const UsbCommand& cmd, uint8_t* payload, uint8_t& length) {
-  if (cmd.iq_limit_ma < -32768 || cmd.iq_limit_ma > 32767 ||
-      cmd.telemetry_ms > 65535) return false;
+  if (cmd.iq_limit_ma < -32768 || cmd.iq_limit_ma > 32767) return false;
   Encoder e(payload, binary_link::kMaxPayloadSize);
   e.putI16(static_cast<int16_t>(cmd.iq_limit_ma));
-  e.putI8(static_cast<int8_t>(cmd.command_sign));
-  e.putI8(static_cast<int8_t>(cmd.display_angle_sign));
-  e.putU16(static_cast<uint16_t>(cmd.telemetry_ms));
+  e.putI8(kFixedMotorPolarity);
+  e.putI8(kFixedDisplayVelocitySign);
+  e.putU16(kFixedTelemetryMs);
   length = static_cast<uint8_t>(e.size());
   return e.ok() && length == binary_link::kEnablePayloadSize;
 }
@@ -951,7 +955,7 @@ void handleControlCommand(const UsbCommand& cmd) {
       sendUsbNack(cmd.id, cmd.name, "INVALID_CONFIG_ENCODING");
       return;
     }
-    configured_telemetry_ms = cmd.telemetry_ms;
+    configured_telemetry_ms = kFixedTelemetryMs;
     startTransaction(cmd.id, MessageType::CONFIG_INIT_REQ, payload, length);
     return;
   }
@@ -993,11 +997,6 @@ void handleControlCommand(const UsbCommand& cmd) {
       sendUsbNack(cmd.id, cmd.name, "ALREADY_ENABLED");
       return;
     }
-    if ((cmd.command_sign != -1 && cmd.command_sign != 1) ||
-        (cmd.display_angle_sign != -1 && cmd.display_angle_sign != 1)) {
-      sendUsbNack(cmd.id, cmd.name, "INVALID_ENABLE_CONFIG");
-      return;
-    }
     uint8_t payload[binary_link::kMaxPayloadSize]{};
     uint8_t length = 0;
     if (!encodeEnable(cmd, payload, length)) {
@@ -1005,8 +1004,8 @@ void handleControlCommand(const UsbCommand& cmd) {
       return;
     }
     motor_backend.configure(
-        cmd.iq_limit_ma, cmd.slew_ma_s, cmd.command_sign);
-    configured_telemetry_ms = cmd.telemetry_ms;
+        cmd.iq_limit_ma, cmd.slew_ma_s, kFixedMotorPolarity);
+    configured_telemetry_ms = kFixedTelemetryMs;
     resetTestAndTarget();
     gateway_mode = GatewayMode::ENABLE_PENDING;
     mks_packet_seen = true;

@@ -1,0 +1,8 @@
+1. Κάνε extract το ZIP στη ρίζα του υπάρχοντος pc_uno_mks project.
+2. Επίλεξε overwrite/replace για όλα τα αρχεία.
+3. Μην διαγράψεις κανένα άλλο αρχείο.
+4. Ανέβασε ξανά και τα δύο firmware:
+   - firmware/UNOR4_WIFI_MKS_GATEWAY/UNOR4_WIFI_MKS_GATEWAY.ino στο UNO R4 WiFi
+   - firmware/MKS_UART_SLAVE_STEP1/MKS_UART_SLAVE_STEP1.ino στο MKS ESP32
+5. Τρέξε το GUI και επιβεβαίωσε ότι οι αφαιρεμένες επιλογές δεν εμφανίζονται.
+6. Κάνε INIT με motor unloaded και επιβεβαίωσε ότι το motor καταλήγει disabled.

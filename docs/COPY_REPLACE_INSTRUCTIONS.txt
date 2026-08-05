@@ -1,23 +1,53 @@
-PATCH 18 — PROTOCOL SIMPLIFICATION STEP 2
+PATCH 20 — STEP 2: CANONICAL NORMALIZED EFFORT INTERFACE
+========================================================
 
-Baseline required:
-- Current pc_uno_mks folder with Patch 17 Step 1 v2 already applied and hardware-tested.
+BASELINE
+--------
+Apply only after the working Patch 20 — Step 1 internal boundary patch.
+The short hardware test for Step 1 must already pass.
 
-Copy the contents of patch18_step2 into the root of pc_uno_mks and choose Replace.
+COPY / REPLACE
+--------------
+Copy the patch contents into the root of your current pc_uno_mks folder.
+Choose Replace for existing files.
 
-Files replaced:
-1. firmware/MKS_UART_SLAVE_STEP1/BinaryLinkProtocol.h
-2. firmware/MKS_UART_SLAVE_STEP1/MKS_UART_SLAVE_STEP1.ino
-3. firmware/UNOQ_UART_MASTER_STEP1/BinaryLinkProtocol.h
-4. firmware/UNOQ_UART_MASTER_STEP1/UNOQ_UART_MASTER_STEP1.ino
-5. pc/tests/test_runtime_safety_contract.py
-6. pc/tests/test_unoq_rx_hardening.py
+REPLACE:
+1. firmware\UNOQ_UART_MASTER_STEP1\UNOQ_UART_MASTER_STEP1.ino
+2. firmware\UNOQ_UART_MASTER_STEP1\StandaloneTestController.h
+3. firmware\UNOQ_UART_MASTER_STEP1\MksMotorBackend.h
+4. pc\static_check.py
+5. pc\tests\gateway_runtime_logic_test.cpp
+6. pc\tests\test_firmware_invariants.py
+7. pc\tests\unoq_gateway_host_compile.cpp
 
-Delete:
-- Nothing.
+ADD:
+None.
 
-Upload order after tests:
-1. MKS firmware
-2. UNO Q firmware
+DELETE:
+None.
 
-Do not replace any other file.
+UPLOAD
+------
+Upload only:
+firmware\UNOQ_UART_MASTER_STEP1\UNOQ_UART_MASTER_STEP1.ino
+
+to the UNO Q.
+
+Do not upload or change the MKS firmware.
+The UNO-MKS protocol, frame layout and protocol version are unchanged.
+The PC-UNO protocol and GUI are unchanged.
+
+LOCAL CHECK
+-----------
+Run:
+02_RUN_TESTS.bat
+
+HARDWARE CHECK
+--------------
+1. Connect and initialize normally.
+2. Enable at zero.
+3. Run one short low-current test with the same settings used for Step 1.
+4. Confirm identical ramp-up, hold and ramp-down timing.
+5. Confirm the same Iq target and measured-current plots.
+6. Confirm ABORT ramps to zero and STOP remains immediate.
+7. Confirm ACK/NACK, telemetry and final plot remain complete.

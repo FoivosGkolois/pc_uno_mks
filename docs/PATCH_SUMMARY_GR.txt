@@ -1,28 +1,17 @@
-PATCH: ανεξάρτητα ramp profiles ανόδου/καθόδου
+PROFILE SLEW FIX
 
-Προστέθηκαν τέσσερα profiles:
-- Linear
-- Smoothstep
-- S-curve
-- Exponential
+Αλλαγή:
+- Το Iq slew [A/s] ορίζει πλέον μόνο τη συνολική διάρκεια της ανόδου/καθόδου.
+- Το επιλεγμένο Linear/Smoothstep/S-curve/Exponential profile εφαρμόζεται απευθείας μέσα σε αυτή τη διάρκεια.
+- Αφαιρέθηκε το δεύτερο linear slew limiting κατά τη διάρκεια shaped test, επειδή ίσιωνε όλα τα profiles.
 
-Το GUI έχει δύο ανεξάρτητα dropdowns μέσα στο κουτί "Ramp profiles":
-- Rise profile
-- Fall profile
+Παράδειγμα:
+Iq target = 4 A, slew = 1 A/s -> συνολική διάρκεια ramp = 4 s.
+Μέσα στα 4 s, η μορφή καθορίζεται από το dropdown.
 
-Η επιλογή στέλνεται μία φορά με το START_TEST στο UNO R4.
-Το UNO R4 παράγει το profile deterministically και συνεχίζει να στέλνει bounded Iq target στο MKS στα 100 Hz.
-
-Το Iq slew [A/s] παραμένει πραγματικό μέγιστο όριο κλίσης. Για αυτό τα πιο ομαλά profiles μπορεί να χρειάζονται περισσότερο χρόνο από το Linear για να φτάσουν στο ίδιο target.
-
-Exponential:
-- άνοδος: αργά στην αρχή, γρηγορότερα προς το target
-- κάθοδος: γρήγορα στην αρχή, ομαλά προς το μηδέν
-
-Δεν αλλάζει:
+Δεν αλλάζουν:
 - MKS firmware
-- binary R4-MKS protocol
-- SimpleFOC / PI / PWM
-- telemetry fields
-- safety/STOP/watchdogs
-- motor-disabled default
+- R4-MKS protocol
+- current limit
+- STOP/watchdog/safety flow
+- linear default behavior

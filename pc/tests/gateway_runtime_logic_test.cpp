@@ -101,6 +101,22 @@ int main() {
   assert(backend.effort() == 0.0f);
   assert(backend.appliedInternalUa() == 0);
 
+
+  // The slew value sets total ramp duration; profile shape must stay visible.
+  assert(standalone_test::rampDurationMs(1.0f, 4000, 1000) == 4000);
+  assert(standalone_test::profileValue(
+             standalone_test::RampProfile::S_CURVE, 0.25f, false) < 0.25f);
+
+  // During a shaped test, the backend follows the profile directly instead
+  // of applying a second linear slew limiter that would flatten it.
+  backend.configure(4000, 1000, 1);
+  backend.resetTarget();
+  backend.configureProfile(4000, 1000);
+  backend.setEffort(0.1035f);
+  backend.service(10000);
+  assert(backend.desiredInternalUa() == 416000);
+  assert(backend.appliedInternalUa() == 416000);
+
   // Every legacy GUI effort step maps to exactly the same internal target.
   // This proves that the new float boundary is behavior-preserving.
   const int32_t limits_ma[] = {50, 1000, 4000, 7000};

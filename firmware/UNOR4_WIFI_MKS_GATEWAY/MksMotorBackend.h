@@ -49,11 +49,13 @@ class MksMotorBackend {
     iq_limit_ma_ = iq_limit_ma;
     slew_ma_s_ = slew_ma_s;
     command_sign_ = command_sign;
+    external_profile_active_ = false;
   }
 
   void configureProfile(int32_t iq_limit_ma, int32_t slew_ma_s) {
     iq_limit_ma_ = iq_limit_ma;
     slew_ma_s_ = slew_ma_s;
+    external_profile_active_ = true;
   }
 
   void resetTarget() {
@@ -77,8 +79,14 @@ class MksMotorBackend {
     desired_internal_ua_ =
         static_cast<int64_t>(command_sign_) * desired_user_ua;
 
-    applied_internal_ua_ = slewTowardUa(
-        applied_internal_ua_, desired_internal_ua_, slew_ma_s_, dt_us);
+    if (external_profile_active_) {
+      // StandaloneTestController already shapes the complete trajectory.
+      // A second linear limiter here would flatten every non-linear profile.
+      applied_internal_ua_ = desired_internal_ua_;
+    } else {
+      applied_internal_ua_ = slewTowardUa(
+          applied_internal_ua_, desired_internal_ua_, slew_ma_s_, dt_us);
+    }
 
     const int64_t signed_limit = static_cast<int64_t>(iq_limit_ma_);
     const int64_t absolute_limit_ua =
@@ -105,6 +113,7 @@ class MksMotorBackend {
   int32_t command_sign_ = 1;
   int64_t desired_internal_ua_ = 0;
   int64_t applied_internal_ua_ = 0;
+  bool external_profile_active_ = false;
 };
 
 }  // namespace mks_backend

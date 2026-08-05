@@ -83,26 +83,12 @@ inline float profileValue(RampProfile profile, float progress,
   return p;
 }
 
-inline float maximumProfileSlope(RampProfile profile) {
-  switch (profile) {
-    case RampProfile::LINEAR: return 1.0f;
-    case RampProfile::SMOOTHSTEP: return 1.5f;
-    case RampProfile::S_CURVE: return 1.875f;
-    case RampProfile::EXPONENTIAL: {
-      constexpr float k = 3.0f;
-      return k * expf(k) / (expf(k) - 1.0f);
-    }
-  }
-  return 1.0f;
-}
-
 inline uint32_t rampDurationMs(float effort_magnitude, int32_t iq_limit_ma,
-                               int32_t slew_ma_s, RampProfile profile) {
+                               int32_t slew_ma_s) {
   if (effort_magnitude <= 0.0f || iq_limit_ma <= 0 || slew_ma_s <= 0) return 0;
   const float target_ma = effort_magnitude * static_cast<float>(iq_limit_ma);
   const float duration_ms =
-      1000.0f * target_ma * maximumProfileSlope(profile) /
-      static_cast<float>(slew_ma_s);
+      1000.0f * target_ma / static_cast<float>(slew_ma_s);
   if (duration_ms < 1.0f) return 1;
   if (duration_ms > 4294967040.0f) return 0xFFFFFF00u;
   return static_cast<uint32_t>(duration_ms + 0.5f);
@@ -122,9 +108,9 @@ class StandaloneTestController {
     rise_profile_ = rise_profile;
     fall_profile_ = fall_profile;
     rise_duration_ms_ = rampDurationMs(
-        fabsf(effort_), iq_limit_ma, slew_ma_s, rise_profile_);
+        fabsf(effort_), iq_limit_ma, slew_ma_s);
     full_fall_duration_ms_ = rampDurationMs(
-        fabsf(effort_), iq_limit_ma, slew_ma_s, fall_profile_);
+        fabsf(effort_), iq_limit_ma, slew_ma_s);
     fall_duration_ms_ = full_fall_duration_ms_;
     fall_start_effort_ = effort_;
     phase_started_ms_ = now_ms;

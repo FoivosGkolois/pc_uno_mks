@@ -1,24 +1,16 @@
-ΠΡΟΫΠΟΘΕΣΗ
-Εφάρμοσε το patch πάνω στο source folder pc_uno_mks(20260805-140442) ή στο αντίστοιχο branch που έχει ακριβώς αυτό το baseline.
+ΠΡΟΑΠΑΙΤΟΥΜΕΝΟ:
+Να έχει ήδη εφαρμοστεί το INDEPENDENT_RAMP_PROFILES patch.
 
-ΑΝΤΙΚΑΤΑΣΤΑΣΗ
-- firmware/UNOR4_WIFI_MKS_GATEWAY/StandaloneTestController.h
-- firmware/UNOR4_WIFI_MKS_GATEWAY/UNOR4_WIFI_MKS_GATEWAY.ino
-- pc/app.py
-- pc/config_model.py
-- pc/standalone_test_configuration.py
-- pc/tests/gateway_runtime_logic_test.cpp
-- pc/tests/test_standalone_test_configuration.py
-- pc/tests/test_standalone_test_controller.py
-- pc/tests/unor4_gateway_host_compile.cpp
+ΑΝΤΙΚΑΤΑΣΤΑΣΗ:
+1. firmware/UNOR4_WIFI_MKS_GATEWAY/StandaloneTestController.h
+2. firmware/UNOR4_WIFI_MKS_GATEWAY/MksMotorBackend.h
+3. pc/tests/gateway_runtime_logic_test.cpp
 
-ΠΡΟΣΘΗΚΗ
-- pc/ramp_profiles.py
-- pc/tests/test_ramp_profiles.py
+UPLOAD:
+Χρειάζεται νέο upload μόνο στο Arduino UNO R4 WiFi.
+Δεν αλλάζει το MKS firmware.
 
-ΔΙΑΓΡΑΦΗ
-- Καμία.
-
-UPLOAD
-- Χρειάζεται upload μόνο στο UNO R4.
-- Το MKS firmware δεν αλλάζει.
+HARDWARE CHECK:
+1. Linear -> Linear: επιβεβαίωσε ίδια παλιά συμπεριφορά.
+2. S-curve -> Exponential, Iq limit 4 A, slew 1 A/s.
+3. Επιβεβαίωσε ότι η συνολική άνοδος και κάθοδος διαρκούν περίπου 4 s αλλά οι καμπύλες δεν είναι ευθείες.

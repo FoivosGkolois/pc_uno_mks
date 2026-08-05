@@ -10,5 +10,7 @@
   "effort": 1.0,
   "test_duration_s": 3.0,
   "iq_limit_a": 4.0,
-  "current_slew_a_s": 1.0
+  "current_slew_a_s": 2.0,
+  "rise_profile": "S-curve",
+  "fall_profile": "S-curve"
 }

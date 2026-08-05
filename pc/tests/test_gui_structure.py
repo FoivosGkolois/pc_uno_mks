@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "pc" / "app.py"
 SERIAL_CLIENT = ROOT / "pc" / "serial_client.py"
 STANDALONE_CONTROLLER = ROOT / "pc" / "standalone_test_controller.py"
+MOTOR_COMMAND_INTERFACE = ROOT / "pc" / "motor_command_interface.py"
 
 
 class GuiStructureTests(unittest.TestCase):
@@ -42,7 +43,7 @@ class GuiStructureTests(unittest.TestCase):
     def test_stop_is_confirmed_and_fault_reset_is_explicit(self):
         self.assertIn("STOP CONFIRMED — MOTOR DISABLED", self.source)
         self.assertIn("RESET LATCHED FAULT", self.source)
-        self.assertIn('self._send("STOP", on_ack=self._after_stop)', self.source)
+        self.assertIn('self.motor_commands.stop(on_ack=self._after_stop)', self.source)
 
     def test_timed_test_fields_and_actions_exist(self):
         controller_source = STANDALONE_CONTROLLER.read_text(encoding="utf-8")
@@ -72,6 +73,12 @@ class GuiStructureTests(unittest.TestCase):
         self.assertIn("_standalone_test_configuration", self.source)
         self.assertIn(".start_fields()", controller_source)
         self.assertIn(".enable_fields()", controller_source)
+
+    def test_permanent_motor_command_interface_is_explicitly_separated(self):
+        interface_source = MOTOR_COMMAND_INTERFACE.read_text(encoding="utf-8")
+        self.assertIn("MotorCommandInterface", self.source)
+        for command in ("CONFIG_INIT", "INIT_FOC", "APPLY_PI", "ENABLE", "DISABLE", "STOP", "RESET_FAULT"):
+            self.assertIn(f'"{command}"', interface_source)
 
     def test_keepalive_exists(self):
         serial_source = SERIAL_CLIENT.read_text(encoding="utf-8")

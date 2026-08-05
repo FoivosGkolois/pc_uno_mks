@@ -1,16 +1,14 @@
-PATCH: Διαχωρισμός Standalone Test Controller
+PATCH: Permanent MotorCommandInterface block
 
-ΑΛΛΑΓΗ
-- Δημιουργείται pc/standalone_test_controller.py.
-- Μεταφέρεται εκεί η προσωρινή PC-side συμπεριφορά START_TEST / ABORT_TEST.
-- Το app.py κρατά μόνο τους GUI/safety guards και καλεί το νέο block.
+Αλλαγή:
+- Συγκεντρώνει σε ένα μόνιμο block τα commands CONFIG_INIT, INIT_FOC, APPLY_PI, ENABLE, DISABLE, RESET_FAULT και STOP.
+- Το RuntimeApp χρησιμοποιεί πλέον αυτό το block αντί να κατασκευάζει απευθείας τα παραπάνω commands.
 
-ΔΕΝ ΑΛΛΑΖΕΙ
-- Firmware UNO R4 ή MKS.
-- Protocol και payloads.
-- Ramp / hold / ramp-down behavior.
-- Slew, current limits, telemetry ή safety flow.
-- MotorConfiguration και StandaloneTestConfiguration.
-
-ΣΚΟΠΟΣ
-Το προσωρινό timed-test workflow είναι πλέον ένα ξεχωριστό block που αργότερα μπορεί να αφαιρεθεί χωρίς να αγγίξει το μόνιμο motor interface.
+Δεν αλλάζει:
+- protocol payloads
+- command order
+- keepalive timing
+- safety flow
+- standalone test logic
+- ramps / slew
+- firmware / telemetry

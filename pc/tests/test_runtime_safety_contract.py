@@ -104,7 +104,7 @@ class RuntimeSafetyContractTests(unittest.TestCase):
 
     def test_enable_pending_is_covered_by_pc_keepalive(self):
         enable = APP[APP.index("    def enable_motor"):APP.index("    def _after_enable")]
-        self.assertLess(enable.index("set_keepalive_enabled(True)"), enable.index("self._send("))
+        self.assertLess(enable.index("set_keepalive_enabled(True)"), enable.index("self.motor_commands.enable_at_zero("))
         pc_timeout = UNO[UNO.index("void servicePcTimeout"):UNO.index("uint32_t currentMksLinkTimeoutMs")]
         self.assertIn("GatewayMode::ENABLE_PENDING", pc_timeout)
 

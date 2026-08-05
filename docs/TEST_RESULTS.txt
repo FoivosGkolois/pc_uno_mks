@@ -1,5 +1,11 @@
-90 tests passed.
-Command:
-python -m pytest -q pc/tests --ignore=pc/tests/test_unoq_host_compile.py --ignore=pc/tests/test_unoq_rx_hardening.py
-
-Τα δύο παλιά UNO Q tests παραμένουν γνωστό cleanup debt και δεν σχετίζονται με αυτό το patch.
+50 targeted regression tests passed.
+Covered areas:
+- MotorCommandInterface command construction
+- standalone test blocks
+- GUI structure
+- runtime safety contract
+- configuration
+- protocol
+- binary stream protocol
+- logger
+- control semantics

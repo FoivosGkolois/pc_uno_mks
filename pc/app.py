@@ -13,6 +13,7 @@ from matplotlib.figure import Figure
 if __package__:
     from .config_model import ToolConfig, load_config, save_config
     from .motor_configuration import MotorConfiguration
+    from .motor_command_interface import MotorCommandInterface
     from .standalone_test_configuration import StandaloneTestConfiguration
     from .standalone_test_controller import StandaloneTestController
     from .protocol import build_command, milli, parse_line
@@ -21,6 +22,7 @@ if __package__:
 else:
     from config_model import ToolConfig, load_config, save_config
     from motor_configuration import MotorConfiguration
+    from motor_command_interface import MotorCommandInterface
     from standalone_test_configuration import StandaloneTestConfiguration
     from standalone_test_controller import StandaloneTestController
     from protocol import build_command, milli, parse_line
@@ -111,6 +113,11 @@ class RuntimeApp(tk.Tk):
 
         self._build_style()
         self._build_ui()
+        self.motor_commands = MotorCommandInterface(
+            send_command=self._send,
+            motor_config_provider=self._motor_configuration,
+            test_config_provider=self._standalone_test_configuration,
+        )
         self.standalone_test_controller = StandaloneTestController(
             send_command=self._send,
             test_config_provider=self._standalone_test_configuration,
@@ -491,8 +498,7 @@ class RuntimeApp(tk.Tk):
             if self.initialized:
                 raise RuntimeError("MKS is already initialized")
             self._save_current_config()
-            fields = self._motor_configuration().initialization_fields()
-            self._send("CONFIG_INIT", on_ack=self._after_init_config, **fields)
+            self.motor_commands.configure_initialization(on_ack=self._after_init_config)
             self.status_var.set("CONFIGURING")
         except Exception as exc:
             messagebox.showerror("Cannot initialize", str(exc))
@@ -501,7 +507,7 @@ class RuntimeApp(tk.Tk):
         if not ok:
             self.status_var.set(f"CONFIG FAILED: {values.get('reason')}")
             return
-        self._send("INIT_FOC", on_done=self._after_init_done, timeout_s=60.0)
+        self.motor_commands.initialize_foc(on_done=self._after_init_done, timeout_s=60.0)
         self.status_var.set("INITIALIZING — rotor may move")
         self.init_button.state(["disabled"])
 
@@ -534,11 +540,7 @@ class RuntimeApp(tk.Tk):
             if self.enabled:
                 raise RuntimeError("Disable the motor before changing PI")
             self._save_current_config()
-            self._send(
-                "APPLY_PI",
-                on_done=self._after_pi,
-                **self._motor_configuration().pi_fields(),
-            )
+            self.motor_commands.apply_current_pi(on_done=self._after_pi)
             self.status_var.set("APPLYING PI")
         except Exception as exc:
             messagebox.showerror("Cannot apply PI", str(exc))
@@ -560,11 +562,7 @@ class RuntimeApp(tk.Tk):
             # Start the session heartbeat before ENABLE is sent so the UNO R4
             # supervisor is covered during ENABLE_PENDING as well as ENABLED.
             self.client.set_keepalive_enabled(True)
-            self._send(
-                "ENABLE", on_ack=self._after_enable,
-                **self._motor_configuration().enable_fields(),
-                **self._standalone_test_configuration().enable_fields(),
-            )
+            self.motor_commands.enable_at_zero(on_ack=self._after_enable)
             self.status_var.set("ENABLING AT ZERO")
         except Exception as exc:
             self.client.set_keepalive_enabled(False)
@@ -607,7 +605,7 @@ class RuntimeApp(tk.Tk):
         if not self.client.connected:
             return
         try:
-            self._send("DISABLE", on_ack=self._after_disable)
+            self.motor_commands.disable(on_ack=self._after_disable)
             self.status_var.set("DISABLE REQUESTED")
         except Exception as exc:
             messagebox.showerror("Cannot disable motor", str(exc))
@@ -623,7 +621,7 @@ class RuntimeApp(tk.Tk):
             messagebox.showerror("Cannot reset fault", "Disable the motor first")
             return
         try:
-            self._send("RESET_FAULT", on_ack=self._after_reset_fault)
+            self.motor_commands.reset_fault(on_ack=self._after_reset_fault)
             self.status_var.set("RESETTING LATCHED FAULT")
         except Exception as exc:
             messagebox.showerror("Cannot reset fault", str(exc))
@@ -642,7 +640,7 @@ class RuntimeApp(tk.Tk):
         if not self.client.connected:
             return
         try:
-            self._send("STOP", on_ack=self._after_stop)
+            self.motor_commands.stop(on_ack=self._after_stop)
             self._set_enabled_state(False)
             self.status_var.set("STOP REQUESTED — WAITING FOR CONFIRMATION")
         except Exception as exc:

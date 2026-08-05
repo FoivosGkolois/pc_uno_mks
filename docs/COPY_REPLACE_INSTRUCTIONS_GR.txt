@@ -1,29 +1,17 @@
-BASELINE
-Εφαρμόζεται πάνω στο project όπου έχουν ήδη περαστεί:
-1. FIRST_STRIP_FIXED_SETTINGS_PATCH
-2. MOTOR_CONFIGURATION_BLOCK_PATCH
-3. STANDALONE_TEST_BLOCK_PATCH
+Baseline requirement:
+- Να έχουν ήδη εφαρμοστεί τα patches MotorConfiguration, StandaloneTestConfiguration και StandaloneTestController.
 
-ΑΝΤΙΚΑΤΑΣΤΑΣΗ
+Αντικατάσταση:
 - pc/app.py
 - pc/tests/test_gui_structure.py
 - pc/tests/test_runtime_safety_contract.py
 
-ΠΡΟΣΘΗΚΗ
-- pc/standalone_test_controller.py
-- pc/tests/test_standalone_test_controller.py
+Προσθήκη:
+- pc/motor_command_interface.py
+- pc/tests/test_motor_command_interface.py
 
-ΔΙΑΓΡΑΦΗ
+Διαγραφή:
 - Καμία.
 
-FIRMWARE UPLOAD
+Firmware upload:
 - Δεν χρειάζεται.
-
-ΓΡΗΓΟΡΟΣ ΕΛΕΓΧΟΣ
-1. Εκκίνηση GUI.
-2. INIT.
-3. APPLY PI.
-4. ENABLE AT ZERO.
-5. Μικρό START TIMED TEST.
-6. ABORT TEST.
-7. Επιβεβαίωση ότι η συμπεριφορά είναι ίδια με πριν.

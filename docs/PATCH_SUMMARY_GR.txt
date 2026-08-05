@@ -1,14 +1,7 @@
-PATCH: Permanent MotorCommandInterface block
+PATCH: Update static check for hardcoded FOC period
 
 Αλλαγή:
-- Συγκεντρώνει σε ένα μόνιμο block τα commands CONFIG_INIT, INIT_FOC, APPLY_PI, ENABLE, DISABLE, RESET_FAULT και STOP.
-- Το RuntimeApp χρησιμοποιεί πλέον αυτό το block αντί να κατασκευάζει απευθείας τα παραπάνω commands.
+- Το pc/static_check.py δεν περιμένει πλέον configurable FOC period.
+- Ελέγχει ότι UNO R4 και MKS χρησιμοποιούν σταθερά 250 us και ότι η τιμή περνά σωστά στο υπάρχον INIT frame.
 
-Δεν αλλάζει:
-- protocol payloads
-- command order
-- keepalive timing
-- safety flow
-- standalone test logic
-- ramps / slew
-- firmware / telemetry
+Δεν αλλάζει firmware, protocol ή runtime behavior.

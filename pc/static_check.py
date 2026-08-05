@@ -89,9 +89,11 @@ checks: list[tuple[bool, str]] = [
      "command_watchdog_armed" in mks and
      "latched_fault_command_age_ms" in mks,
      "MKS watchdog has safe enable handoff and fault snapshot"),
-    ("MIN_FOC_PERIOD_US" not in mks and "MAX_FOC_PERIOD_US" not in mks and
-     "cfg.foc_period_us > 0" in mks and "e.putU32(cmd.foc_period_us)" in uno,
-     "FOC period has no arbitrary firmware floor and uses u32 transport"),
+    ("kFixedFocPeriodUs = 250" in uno and
+     "FIXED_FOC_PERIOD_US = 250" in mks and
+     "e.putU32(kFixedFocPeriodUs)" in uno and
+     "candidate.foc_period_us = limits::FIXED_FOC_PERIOD_US" in mks,
+     "FOC period is hardcoded consistently to 250 us on R4 and MKS"),
     ('parsed.tag not in {"SAMPLE", "T", "L"}' in app and
      "effort_requested" not in (ROOT / "pc" / "session_logger.py").read_text(encoding="utf-8"),
      "Events are not spammed by telemetry and requested effort is not repeated"),

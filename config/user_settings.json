@@ -1,14 +1,14 @@
 {
   "voltage_limit_v": 24.0,
   "link_dq": true,
-  "p_q": 60.0,
+  "p_q": 90.0,
   "i_q": 20.0,
   "tf_q_s": 0.05,
-  "p_d": 60.0,
+  "p_d": 90.0,
   "i_d": 20.0,
   "tf_d_s": 0.05,
   "effort": 1.0,
   "test_duration_s": 3.0,
-  "iq_limit_a": 3.8,
-  "current_slew_a_s": 8.0
+  "iq_limit_a": 4.0,
+  "current_slew_a_s": 1.0
 }

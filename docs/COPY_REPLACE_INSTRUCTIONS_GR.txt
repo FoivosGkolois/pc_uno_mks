@@ -1,17 +1,8 @@
-Baseline requirement:
-- Να έχουν ήδη εφαρμοστεί τα patches MotorConfiguration, StandaloneTestConfiguration και StandaloneTestController.
+1. Άνοιξε τη ρίζα του project pc_uno_mks.
+2. Αντικατάστησε μόνο το αρχείο:
+   pc/static_check.py
+3. Δεν χρειάζεται firmware upload.
+4. Τρέξε:
+   python pc/static_check.py
 
-Αντικατάσταση:
-- pc/app.py
-- pc/tests/test_gui_structure.py
-- pc/tests/test_runtime_safety_contract.py
-
-Προσθήκη:
-- pc/motor_command_interface.py
-- pc/tests/test_motor_command_interface.py
-
-Διαγραφή:
-- Καμία.
-
-Firmware upload:
-- Δεν χρειάζεται.
+Σημείωση: Αν το user_settings.json έχει ακόμη effort=1.0, θα παραμείνει μόνο το γνωστό failure "Default effort is zero". Αυτό δεν αλλάζεται σε αυτό το patch.

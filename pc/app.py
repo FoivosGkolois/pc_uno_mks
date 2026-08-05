@@ -14,6 +14,7 @@ if __package__:
     from .config_model import ToolConfig, load_config, save_config
     from .motor_configuration import MotorConfiguration
     from .standalone_test_configuration import StandaloneTestConfiguration
+    from .standalone_test_controller import StandaloneTestController
     from .protocol import build_command, milli, parse_line
     from .serial_client import SerialClient
     from .session_logger import SessionLogger
@@ -21,6 +22,7 @@ else:
     from config_model import ToolConfig, load_config, save_config
     from motor_configuration import MotorConfiguration
     from standalone_test_configuration import StandaloneTestConfiguration
+    from standalone_test_controller import StandaloneTestController
     from protocol import build_command, milli, parse_line
     from serial_client import SerialClient
     from session_logger import SessionLogger
@@ -109,6 +111,12 @@ class RuntimeApp(tk.Tk):
 
         self._build_style()
         self._build_ui()
+        self.standalone_test_controller = StandaloneTestController(
+            send_command=self._send,
+            test_config_provider=self._standalone_test_configuration,
+            motor_config_provider=self._motor_configuration,
+            set_status=self.status_var.set,
+        )
         self._load_config()
         self.refresh_ports()
         self.after(20, self._pump_serial)
@@ -576,32 +584,15 @@ class RuntimeApp(tk.Tk):
             if self.plot_active:
                 raise RuntimeError("A test is already active")
             self._save_current_config()
-            self._send(
-                "START_TEST", on_ack=self._after_test_request,
-                **self._standalone_test_configuration().start_fields(),
-                **self._motor_configuration().enable_fields(),
-            )
-            self.status_var.set("TEST REQUESTED")
+            self.standalone_test_controller.start()
         except Exception as exc:
             messagebox.showerror("Cannot start test", str(exc))
-
-    def _after_test_request(self, ok: bool, values: dict[str, object]):
-        self.status_var.set(
-            "TEST ACCEPTED — WAITING FOR START EVENT" if ok
-            else f"TEST FAILED: {values.get('reason')}"
-        )
 
     def abort_test(self):
         if not self.enabled:
             return
         try:
-            self._send(
-                "ABORT_TEST",
-                on_ack=lambda ok, values: self.status_var.set(
-                    "TEST ABORT REQUESTED — RAMPING TO ZERO"
-                    if ok else f"ABORT FAILED: {values.get('reason')}"
-                ),
-            )
+            self.standalone_test_controller.abort()
         except Exception as exc:
             messagebox.showerror("Cannot abort test", str(exc))
 

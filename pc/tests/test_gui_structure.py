@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "pc" / "app.py"
 SERIAL_CLIENT = ROOT / "pc" / "serial_client.py"
+STANDALONE_CONTROLLER = ROOT / "pc" / "standalone_test_controller.py"
 
 
 class GuiStructureTests(unittest.TestCase):
@@ -44,11 +45,12 @@ class GuiStructureTests(unittest.TestCase):
         self.assertIn('self._send("STOP", on_ack=self._after_stop)', self.source)
 
     def test_timed_test_fields_and_actions_exist(self):
+        controller_source = STANDALONE_CONTROLLER.read_text(encoding="utf-8")
         self.assertIn("Target hold duration [s]", self.source)
         self.assertIn("START TIMED TEST", self.source)
         self.assertIn("ABORT TEST — RAMP TO ZERO", self.source)
-        self.assertIn('"START_TEST"', self.source)
-        self.assertIn('"ABORT_TEST"', self.source)
+        self.assertIn('"START_TEST"', controller_source)
+        self.assertIn('"ABORT_TEST"', controller_source)
 
 
     def test_hardware_fixed_settings_are_not_user_controls(self):
@@ -64,10 +66,12 @@ class GuiStructureTests(unittest.TestCase):
         self.assertIn("Link d/q gains", self.source)
 
     def test_standalone_test_block_is_explicitly_separated(self):
+        controller_source = STANDALONE_CONTROLLER.read_text(encoding="utf-8")
         self.assertIn("StandaloneTestConfiguration", self.source)
+        self.assertIn("StandaloneTestController", self.source)
         self.assertIn("_standalone_test_configuration", self.source)
-        self.assertIn(".start_fields()", self.source)
-        self.assertIn(".enable_fields()", self.source)
+        self.assertIn(".start_fields()", controller_source)
+        self.assertIn(".enable_fields()", controller_source)
 
     def test_keepalive_exists(self):
         serial_source = SERIAL_CLIENT.read_text(encoding="utf-8")

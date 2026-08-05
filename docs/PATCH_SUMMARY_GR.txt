@@ -1,24 +1,16 @@
-PATCH: Standalone Test Configuration Block
+PATCH: Διαχωρισμός Standalone Test Controller
 
-Στόχος:
-Να συγκεντρωθούν τα προσωρινά standalone test settings σε ξεχωριστό PC-side block, χωρίς αλλαγή runtime συμπεριφοράς.
+ΑΛΛΑΓΗ
+- Δημιουργείται pc/standalone_test_controller.py.
+- Μεταφέρεται εκεί η προσωρινή PC-side συμπεριφορά START_TEST / ABORT_TEST.
+- Το app.py κρατά μόνο τους GUI/safety guards και καλεί το νέο block.
 
-Νέο block:
-- effort
-- test duration
-- current slew
+ΔΕΝ ΑΛΛΑΖΕΙ
+- Firmware UNO R4 ή MKS.
+- Protocol και payloads.
+- Ramp / hold / ramp-down behavior.
+- Slew, current limits, telemetry ή safety flow.
+- MotorConfiguration και StandaloneTestConfiguration.
 
-Παραμένουν εκτός του block:
-- voltage limit
-- current PI/filter
-- current limit
-- Link d/q gains
-
-Δεν αλλάζουν:
-- firmware
-- binary/ASCII protocol
-- safety flow
-- telemetry
-- GUI behavior
-- effort/current mapping
-- slew implementation
+ΣΚΟΠΟΣ
+Το προσωρινό timed-test workflow είναι πλέον ένα ξεχωριστό block που αργότερα μπορεί να αφαιρεθεί χωρίς να αγγίξει το μόνιμο motor interface.

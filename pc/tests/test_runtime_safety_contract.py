@@ -11,6 +11,7 @@ APP = (ROOT / "pc" / "app.py").read_text(encoding="utf-8")
 SERIAL_CLIENT = (ROOT / "pc" / "serial_client.py").read_text(encoding="utf-8")
 CONFIG_MODEL = (ROOT / "pc" / "config_model.py").read_text(encoding="utf-8")
 STANDALONE_TEST_CONFIG = (ROOT / "pc" / "standalone_test_configuration.py").read_text(encoding="utf-8")
+STANDALONE_TEST_CONTROLLER = (ROOT / "pc" / "standalone_test_controller.py").read_text(encoding="utf-8")
 
 
 def function_body(source: str, function_name: str) -> str:
@@ -68,9 +69,8 @@ class RuntimeSafetyContractTests(unittest.TestCase):
         self.assertIn("gap = (sequence - expected) & 0xFFFF", APP)
 
     def test_start_test_carries_complete_test_parameters(self):
-        start = APP[APP.index("    def start_test"):APP.index("    def _after_test_request")]
-        self.assertIn("self._standalone_test_configuration().start_fields()", start)
-        self.assertIn("self._motor_configuration().enable_fields()", start)
+        self.assertIn("self._test_config_provider().start_fields()", STANDALONE_TEST_CONTROLLER)
+        self.assertIn("self._motor_config_provider().enable_fields()", STANDALONE_TEST_CONTROLLER)
         self.assertIn('"effort_milli": milli(self.effort)', STANDALONE_TEST_CONFIG)
         self.assertIn('"duration_ms": round(self.test_duration_s * 1000.0)', STANDALONE_TEST_CONFIG)
         self.assertIn('"slew_ma_s": milli(self.current_slew_a_s)', STANDALONE_TEST_CONFIG)

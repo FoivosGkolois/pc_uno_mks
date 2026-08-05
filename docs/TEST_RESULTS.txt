@@ -1,4 +1,5 @@
-73 tests passed.
-
+90 tests passed.
 Command:
-python -m pytest -q pc/tests/test_motor_configuration.py pc/tests/test_standalone_test_configuration.py pc/tests/test_gui_structure.py pc/tests/test_config.py pc/tests/test_protocol.py pc/tests/test_runtime_safety_contract.py pc/tests/test_workflow_simulation.py pc/tests/test_logger.py pc/tests/test_binary_stream_protocol.py pc/tests/test_unor4_host_compile.py pc/tests/test_mks_host_compile.py pc/tests/test_firmware_invariants.py pc/tests/test_gateway_runtime_logic.py pc/tests/test_control_semantics.py
+python -m pytest -q pc/tests --ignore=pc/tests/test_unoq_host_compile.py --ignore=pc/tests/test_unoq_rx_hardening.py
+
+Τα δύο παλιά UNO Q tests παραμένουν γνωστό cleanup debt και δεν σχετίζονται με αυτό το patch.

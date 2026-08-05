@@ -92,6 +92,8 @@ struct UsbCommand {
   int32_t iq_limit_ma = 0;
   int32_t slew_ma_s = 0;
   int32_t command_sign = 0;
+  int32_t rise_profile = 0;
+  int32_t fall_profile = 0;
   bool has_id = false;
   bool has_name = false;
 };
@@ -860,6 +862,8 @@ bool parseUsbCommand(char* line, UsbCommand& out) {
     else if (strcmp(key, "iq_limit_ma") == 0) pc_ascii::parseSigned32(value, out.iq_limit_ma);
     else if (strcmp(key, "slew_ma_s") == 0) pc_ascii::parseSigned32(value, out.slew_ma_s);
     else if (strcmp(key, "command_sign") == 0) pc_ascii::parseSigned32(value, out.command_sign);
+    else if (strcmp(key, "rise_profile") == 0) pc_ascii::parseSigned32(value, out.rise_profile);
+    else if (strcmp(key, "fall_profile") == 0) pc_ascii::parseSigned32(value, out.fall_profile);
   }
   return out.has_id && out.has_name;
 }
@@ -1036,6 +1040,11 @@ void handleControlCommand(const UsbCommand& cmd) {
       sendUsbNack(cmd.id, cmd.name, "DURATION_RANGE");
       return;
     }
+    if (!standalone_test::validRampProfile(cmd.rise_profile) ||
+        !standalone_test::validRampProfile(cmd.fall_profile)) {
+      sendUsbNack(cmd.id, cmd.name, "RAMP_PROFILE_RANGE");
+      return;
+    }
     motor_backend.configureProfile(cmd.iq_limit_ma, cmd.slew_ma_s);
     if (test_stream_active || test_data_end_pending || telemetry_count != 0) {
       sendUsbNack(cmd.id, cmd.name, "PREVIOUS_TEST_DATA_PENDING");
@@ -1044,7 +1053,9 @@ void handleControlCommand(const UsbCommand& cmd) {
     resetTestStream();
     standalone_test_controller.start(
         standalone_test::effortFromMilli(cmd.effort_milli),
-        cmd.duration_ms, millis());
+        cmd.duration_ms, cmd.iq_limit_ma, cmd.slew_ma_s,
+        static_cast<standalone_test::RampProfile>(cmd.rise_profile),
+        static_cast<standalone_test::RampProfile>(cmd.fall_profile), millis());
     test_start_event_pending = true;
     updateSharedPcKeepalive();
     sendUsbAck(cmd.id, cmd.name, "TEST_ACCEPTED");
@@ -1587,7 +1598,7 @@ void serviceControlStream() {
 
   float requested_effort = 0.0f;
   if (gateway_mode == GatewayMode::ENABLED) {
-    requested_effort = standalone_test_controller.requestedEffort();
+    requested_effort = standalone_test_controller.requestedEffort(millis());
   }
   motor_backend.setEffort(requested_effort);
   motor_backend.service(dt_us);
@@ -1610,12 +1621,16 @@ void serviceControlStream() {
         test_start_event_pending = false;
         char detail[160]{};
         snprintf(detail, sizeof(detail),
-                 "EFFORT_MILLI_%ld_HOLD_MS_%lu_IQ_LIMIT_MA_%ld_SLEW_MA_S_%ld",
+                 "EFFORT_MILLI_%ld_HOLD_MS_%lu_IQ_LIMIT_MA_%ld_SLEW_MA_S_%ld_RISE_%s_FALL_%s",
                  static_cast<long>(mks_backend::effortToMilli(
                      standalone_test_controller.effort())),
                  static_cast<unsigned long>(standalone_test_controller.holdMs()),
                  static_cast<long>(motor_backend.iqLimitMa()),
-                 static_cast<long>(motor_backend.slewMaPerSecond()));
+                 static_cast<long>(motor_backend.slewMaPerSecond()),
+                 standalone_test::rampProfileName(
+                     standalone_test_controller.riseProfile()),
+                 standalone_test::rampProfileName(
+                     standalone_test_controller.fallProfile()));
         sendUsbEvent("INFO", "TEST_STARTED", detail);
       }
       emitTestEvent(standalone_test_controller.update(

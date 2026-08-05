@@ -76,7 +76,10 @@ Serial1.clear();
   gateway_mode = GatewayMode::ENABLED;
   mks_enabled = true;
   motor_backend.configure(100, 10000, 1);
-  assert(standalone_test_controller.start(1.0f, 1000, 0));
+  assert(standalone_test_controller.start(
+      1.0f, 1000, 1000, 1000,
+      standalone_test::RampProfile::LINEAR,
+      standalone_test::RampProfile::LINEAR, 0));
   last_control_us = 0;
   next_control_us = 0;
   fake_time = 1;

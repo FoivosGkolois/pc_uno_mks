@@ -18,6 +18,8 @@ def test_standalone_test_configuration_collects_only_temporary_test_settings():
         "effort_milli": -750,
         "duration_ms": 2500,
         "slew_ma_s": 6000,
+        "rise_profile": 0,
+        "fall_profile": 0,
     }
     assert not hasattr(test_cfg, "voltage_limit_v")
     assert not hasattr(test_cfg, "iq_limit_a")

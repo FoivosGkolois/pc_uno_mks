@@ -15,7 +15,9 @@ int main() {
   assert(current_ua == 1000);  // 0.01 A/s for 0.1 s = 1 mA.
 
   TimedTestController test;
-  assert(test.start(1.0f, 500, 0));
+  assert(test.start(1.0f, 500, 100, 100,
+                    standalone_test::RampProfile::LINEAR,
+                    standalone_test::RampProfile::LINEAR, 0));
   assert(test.phase() == TestPhase::RAMP_UP);
 
   // 100 mA target with 100 mA/s slew: ramp-up takes exactly 1 s.
@@ -48,7 +50,9 @@ int main() {
   assert(!test.active());
 
   // User abort changes only the phase; it still ramps safely to zero.
-  assert(test.start(-0.5f, 5000, 3000));
+  assert(test.start(-0.5f, 5000, 100, 100,
+                    standalone_test::RampProfile::LINEAR,
+                    standalone_test::RampProfile::LINEAR, 3000));
   current_ua = -20000;
   assert(test.abort(3200));
   assert(test.phase() == TestPhase::RAMP_DOWN);
@@ -176,13 +180,19 @@ int main() {
   assert(backend.desiredInternalUa() == 0);
 
   // Starting a second test while one is active is rejected.
-  assert(test.start(0.1f, 1000, 0));
-  assert(!test.start(0.2f, 1000, 0));
+  assert(test.start(0.1f, 1000, 100, 100,
+                    standalone_test::RampProfile::LINEAR,
+                    standalone_test::RampProfile::LINEAR, 0));
+  assert(!test.start(0.2f, 1000, 100, 100,
+                     standalone_test::RampProfile::LINEAR,
+                     standalone_test::RampProfile::LINEAR, 0));
   test.reset();
 
   // Unsigned time arithmetic keeps HOLD correct across millis() wrap.
   const uint32_t near_wrap = 0xFFFFFF00u;
-  assert(test.start(0.0f, 500, near_wrap));
+  assert(test.start(0.0f, 500, 100, 100,
+                    standalone_test::RampProfile::LINEAR,
+                    standalone_test::RampProfile::LINEAR, near_wrap));
   assert(test.update(near_wrap, 0, 0) == TestEvent::HOLD_STARTED);
   assert(test.update(0x000000F3u, 0, 0) == TestEvent::NONE);
   assert(test.update(0x000000F4u, 0, 0) == TestEvent::RAMP_DOWN_STARTED);

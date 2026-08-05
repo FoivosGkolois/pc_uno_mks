@@ -1,7 +1,28 @@
-PATCH: Update static check for hardcoded FOC period
+PATCH: ανεξάρτητα ramp profiles ανόδου/καθόδου
 
-Αλλαγή:
-- Το pc/static_check.py δεν περιμένει πλέον configurable FOC period.
-- Ελέγχει ότι UNO R4 και MKS χρησιμοποιούν σταθερά 250 us και ότι η τιμή περνά σωστά στο υπάρχον INIT frame.
+Προστέθηκαν τέσσερα profiles:
+- Linear
+- Smoothstep
+- S-curve
+- Exponential
 
-Δεν αλλάζει firmware, protocol ή runtime behavior.
+Το GUI έχει δύο ανεξάρτητα dropdowns μέσα στο κουτί "Ramp profiles":
+- Rise profile
+- Fall profile
+
+Η επιλογή στέλνεται μία φορά με το START_TEST στο UNO R4.
+Το UNO R4 παράγει το profile deterministically και συνεχίζει να στέλνει bounded Iq target στο MKS στα 100 Hz.
+
+Το Iq slew [A/s] παραμένει πραγματικό μέγιστο όριο κλίσης. Για αυτό τα πιο ομαλά profiles μπορεί να χρειάζονται περισσότερο χρόνο από το Linear για να φτάσουν στο ίδιο target.
+
+Exponential:
+- άνοδος: αργά στην αρχή, γρηγορότερα προς το target
+- κάθοδος: γρήγορα στην αρχή, ομαλά προς το μηδέν
+
+Δεν αλλάζει:
+- MKS firmware
+- binary R4-MKS protocol
+- SimpleFOC / PI / PWM
+- telemetry fields
+- safety/STOP/watchdogs
+- motor-disabled default

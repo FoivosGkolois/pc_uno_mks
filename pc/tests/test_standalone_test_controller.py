@@ -40,6 +40,8 @@ def test_start_builds_existing_complete_payload_and_updates_status():
     assert kwargs["duration_ms"] == 2500
     assert kwargs["slew_ma_s"] == 1200
     assert kwargs["iq_limit_ma"] == 3000
+    assert kwargs["rise_profile"] == 0
+    assert kwargs["fall_profile"] == 0
     assert callable(kwargs["on_ack"])
     assert statuses == ["TEST REQUESTED"]
 

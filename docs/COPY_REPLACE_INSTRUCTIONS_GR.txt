@@ -1,8 +1,24 @@
-1. Άνοιξε τη ρίζα του project pc_uno_mks.
-2. Αντικατάστησε μόνο το αρχείο:
-   pc/static_check.py
-3. Δεν χρειάζεται firmware upload.
-4. Τρέξε:
-   python pc/static_check.py
+ΠΡΟΫΠΟΘΕΣΗ
+Εφάρμοσε το patch πάνω στο source folder pc_uno_mks(20260805-140442) ή στο αντίστοιχο branch που έχει ακριβώς αυτό το baseline.
 
-Σημείωση: Αν το user_settings.json έχει ακόμη effort=1.0, θα παραμείνει μόνο το γνωστό failure "Default effort is zero". Αυτό δεν αλλάζεται σε αυτό το patch.
+ΑΝΤΙΚΑΤΑΣΤΑΣΗ
+- firmware/UNOR4_WIFI_MKS_GATEWAY/StandaloneTestController.h
+- firmware/UNOR4_WIFI_MKS_GATEWAY/UNOR4_WIFI_MKS_GATEWAY.ino
+- pc/app.py
+- pc/config_model.py
+- pc/standalone_test_configuration.py
+- pc/tests/gateway_runtime_logic_test.cpp
+- pc/tests/test_standalone_test_configuration.py
+- pc/tests/test_standalone_test_controller.py
+- pc/tests/unor4_gateway_host_compile.cpp
+
+ΠΡΟΣΘΗΚΗ
+- pc/ramp_profiles.py
+- pc/tests/test_ramp_profiles.py
+
+ΔΙΑΓΡΑΦΗ
+- Καμία.
+
+UPLOAD
+- Χρειάζεται upload μόνο στο UNO R4.
+- Το MKS firmware δεν αλλάζει.

@@ -16,6 +16,7 @@ if __package__:
     from .motor_command_interface import MotorCommandInterface
     from .standalone_test_configuration import StandaloneTestConfiguration
     from .standalone_test_controller import StandaloneTestController
+    from .ramp_profiles import PROFILE_LABELS
     from .protocol import build_command, milli, parse_line
     from .serial_client import SerialClient
     from .session_logger import SessionLogger
@@ -25,6 +26,7 @@ else:
     from motor_command_interface import MotorCommandInterface
     from standalone_test_configuration import StandaloneTestConfiguration
     from standalone_test_controller import StandaloneTestController
+    from ramp_profiles import PROFILE_LABELS
     from protocol import build_command, milli, parse_line
     from serial_client import SerialClient
     from session_logger import SessionLogger
@@ -263,27 +265,46 @@ class RuntimeApp(tk.Tk):
         self._entry(manual, 1, "test_duration_s", "Target hold duration [s]")
         self._entry(manual, 2, "iq_limit_a", "User Iq limit [A]")
         self._entry(manual, 3, "current_slew_a_s", "Iq slew [A/s]")
+
+        self.vars["rise_profile"] = tk.StringVar(value="Linear")
+        self.vars["fall_profile"] = tk.StringVar(value="Linear")
+        profiles = ttk.Labelframe(manual, text="Ramp profiles")
+        profiles.grid(row=4, column=0, columnspan=2, sticky="ew", padx=6, pady=(7, 3))
+        profiles.columnconfigure(1, weight=1)
+        ttk.Label(profiles, text="Rise profile").grid(row=0, column=0, sticky="w", padx=6, pady=4)
+        rise_box = ttk.Combobox(
+            profiles, textvariable=self.vars["rise_profile"], values=PROFILE_LABELS,
+            state="readonly", width=18,
+        )
+        rise_box.grid(row=0, column=1, sticky="ew", padx=6, pady=4)
+        ttk.Label(profiles, text="Fall profile").grid(row=1, column=0, sticky="w", padx=6, pady=4)
+        fall_box = ttk.Combobox(
+            profiles, textvariable=self.vars["fall_profile"], values=PROFILE_LABELS,
+            state="readonly", width=18,
+        )
+        fall_box.grid(row=1, column=1, sticky="ew", padx=6, pady=4)
+
         ttk.Button(manual, text="ENABLE MOTOR AT ZERO", command=self.enable_motor).grid(
-            row=4, column=0, columnspan=2, sticky="ew", padx=6, pady=(7, 3)
+            row=5, column=0, columnspan=2, sticky="ew", padx=6, pady=(7, 3)
         )
         ttk.Button(manual, text="START TIMED TEST", command=self.start_test).grid(
-            row=5, column=0, columnspan=2, sticky="ew", padx=6, pady=3
-        )
-        ttk.Button(manual, text="ABORT TEST — RAMP TO ZERO", command=self.abort_test).grid(
             row=6, column=0, columnspan=2, sticky="ew", padx=6, pady=3
         )
-        ttk.Button(manual, text="DISABLE MOTOR", command=self.disable_motor).grid(
+        ttk.Button(manual, text="ABORT TEST — RAMP TO ZERO", command=self.abort_test).grid(
             row=7, column=0, columnspan=2, sticky="ew", padx=6, pady=3
         )
+        ttk.Button(manual, text="DISABLE MOTOR", command=self.disable_motor).grid(
+            row=8, column=0, columnspan=2, sticky="ew", padx=6, pady=3
+        )
         ttk.Button(manual, text="RESET LATCHED FAULT", command=self.reset_fault).grid(
-            row=8, column=0, columnspan=2, sticky="ew", padx=6, pady=(3, 7)
+            row=9, column=0, columnspan=2, sticky="ew", padx=6, pady=(3, 7)
         )
         ttk.Label(
             manual,
             text="The PC sends the test parameters once. UNO R4 runs ramp-up, hold and ramp-down "
                  "and sends bounded Iq commands to MKS at 100 Hz.",
             style="Muted.TLabel", wraplength=390,
-        ).grid(row=9, column=0, columnspan=2, sticky="w", padx=6, pady=(0, 7))
+        ).grid(row=10, column=0, columnspan=2, sticky="w", padx=6, pady=(0, 7))
 
     def _build_right(self, parent):
         parent.rowconfigure(1, weight=1)
@@ -354,6 +375,8 @@ class RuntimeApp(tk.Tk):
             test_duration_s=float(self.vars["test_duration_s"].get()),
             iq_limit_a=float(self.vars["iq_limit_a"].get()),
             current_slew_a_s=float(self.vars["current_slew_a_s"].get()),
+            rise_profile=self.vars["rise_profile"].get(),
+            fall_profile=self.vars["fall_profile"].get(),
         )
         cfg.validate()
         return cfg

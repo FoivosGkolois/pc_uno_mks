@@ -22,6 +22,8 @@ class ToolConfig:
     test_duration_s: float = 1.5
     iq_limit_a: float = 1.0
     current_slew_a_s: float = 0.3
+    rise_profile: str = "Linear"
+    fall_profile: str = "Linear"
 
     def normalized(self) -> "ToolConfig":
         if self.link_dq:
@@ -34,6 +36,8 @@ class ToolConfig:
         self.normalized()
         numeric = asdict(self)
         numeric.pop("link_dq")
+        numeric.pop("rise_profile")
+        numeric.pop("fall_profile")
         for key, value in numeric.items():
             if not isinstance(value, (int, float)) or not math.isfinite(float(value)):
                 raise ValueError(f"{key} must be a finite number")
@@ -59,6 +63,16 @@ class ToolConfig:
             raise ValueError("Iq limit must be 0.05–7.0 A")
         if not 0.01 <= self.current_slew_a_s <= 200.0:
             raise ValueError("Iq slew must be 0.01–200 A/s")
+
+        try:
+            if __package__:
+                from .ramp_profiles import profile_label
+            else:
+                from ramp_profiles import profile_label
+            self.rise_profile = profile_label(self.rise_profile)
+            self.fall_profile = profile_label(self.fall_profile)
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
 
     def to_dict(self) -> dict[str, object]:
         self.normalized()

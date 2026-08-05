@@ -13,7 +13,7 @@
 // The leading marker makes the binary frame unambiguous inside the mixed USB stream.
 namespace pc_binary {
 
-constexpr uint8_t kProtocolVersion = 2;
+constexpr uint8_t kProtocolVersion = 1;
 constexpr uint8_t kMarker = 0xA5;
 constexpr uint8_t kDelimiter = 0x00;
 constexpr size_t kHeaderSize = 5;  // version, type, frame_seq:u16, payload_len
@@ -24,8 +24,8 @@ constexpr size_t kMaxEncodedFrameSize =
     kMaxRawFrameSize + (kMaxRawFrameSize / 254u) + 1u;
 constexpr size_t kMaxWireFrameSize = 2u + kMaxEncodedFrameSize + 1u;
 
-constexpr uint8_t kTelemetryPayloadSize = 31;
-constexpr uint8_t kTelemetryBatchMaxSamples = 3;
+constexpr uint8_t kTelemetryPayloadSize = 19;
+constexpr uint8_t kTelemetryBatchMaxSamples = 4;
 constexpr uint8_t kTelemetryBatchPayloadSize =
     1u + kTelemetryBatchMaxSamples * kTelemetryPayloadSize;
 constexpr uint8_t kLinkDiagnosticsPayloadSize = 50;

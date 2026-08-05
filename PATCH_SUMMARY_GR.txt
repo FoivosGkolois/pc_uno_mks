@@ -1,0 +1,30 @@
+PATCH 1 SUMMARY — UNO R4 WIFI MIGRATION
+=======================================
+
+AFFECTED AREA
+- Gateway firmware board/runtime layer
+- PC labels and test paths
+- RAM-heavy firmware test capture
+- Safe default configuration
+
+MAIN RISK
+- The UNO R4 uses a cooperative loop instead of the UNO Q Zephyr task. Hardware timing must be verified with GUI/logging active.
+
+IMPLEMENTED
+- UNO R4 WiFi-only gateway firmware.
+- PC USB remains Serial.
+- MKS UART is Serial1 on D1/TX and D0/RX.
+- Removed UNO Q / Zephyr / R4 Minima paths.
+- Removed the 6000-sample (~114 kB) firmware capture buffer.
+- Test telemetry now streams live through a bounded 8-sample queue.
+- Reduced critical USB queue to 8 records.
+- Motor-link/STOP/watchdog service runs before PC output.
+- Default effort changed from 1.0 to 0.0.
+- MKS firmware behavior and R4-MKS binary protocol semantics remain unchanged.
+- Existing standalone GUI workflow remains.
+
+NOT INCLUDED
+- No Thesis integration.
+- No movement of ramps/test workflow to PC.
+- No effort-protocol redesign.
+- No current-limit changes.

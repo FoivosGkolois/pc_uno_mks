@@ -45,8 +45,8 @@ class ToolConfig:
             if not isinstance(value, (int, float)) or not math.isfinite(float(value)):
                 raise ValueError(f"{key} must be a finite number")
 
-        if not 1.0 <= self.voltage_limit_v <= 36.0:
-            raise ValueError("Voltage limit must be 1–36 V")
+        if not 1.0 <= self.voltage_limit_v <= 24.0:
+            raise ValueError("Voltage limit must be 1–24 V")
         if not 0.5 <= self.alignment_voltage_v <= 6.0:
             raise ValueError("Alignment voltage must be 0.5–6 V")
         # No arbitrary tuning range: only values representable by the internal protocol.

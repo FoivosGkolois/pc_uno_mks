@@ -1,20 +1,4 @@
-Targeted regression suite:
-- 28/28 passed
-
-Covered:
-- MKS strict host compile
-- UNO R4 strict host compile
-- shared binary protocol identity
-- telemetry encode/decode
-- Uq/Ud/Uvector end-to-end fields
-- GUI voltage tab structure
-- logger columns
-- protocol CRC and fragmentation
-
-Additional:
-- Python syntax compile passed.
-- Internal UART max frame remains <= 64 bytes.
-- PC telemetry batch reduced from 4 to 3 samples so payload remains <= 96 bytes.
-
-Known baseline issue not introduced by this patch:
-- pc/static_check.py reports config/user_settings.json default effort is not zero.
+Python unit tests: 81/81 PASS.
+Static checks: all communication/safety checks PASS.
+Known pre-existing static-check failure remains: saved default effort in config/user_settings.json is non-zero.
+Hardware validation required: consecutive tests followed immediately by DISABLE.

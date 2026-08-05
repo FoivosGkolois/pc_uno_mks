@@ -128,7 +128,6 @@ struct TelemetrySnapshot {
   int32_t velocity_user_mrad_s = 0;
   int32_t uq_mv = 0;
   int32_t ud_mv = 0;
-  int32_t uvector_mv = 0;
   uint32_t actual_period_us = 0;
   uint32_t loop_hz = 0;
   uint32_t missed_ticks = 0;
@@ -362,7 +361,7 @@ void setFault(FaultCode reason) {
 }
 
 bool validateInitConfig(const InitConfig& cfg) {
-  return cfg.voltage_limit_mv >= 1000 && cfg.voltage_limit_mv <= 36000 &&
+  return cfg.voltage_limit_mv >= 1000 && cfg.voltage_limit_mv <= 24000 &&
          cfg.alignment_voltage_mv >= 500 && cfg.alignment_voltage_mv <= 6000 &&
          cfg.foc_period_us > 0 &&
          (cfg.modulation == 0 || cfg.modulation == 1) &&
@@ -624,8 +623,6 @@ void updateFastSnapshot(uint32_t actual_period_us) {
   if (motor_enabled) {
     s.uq_mv = static_cast<int32_t>(lroundf(motor.voltage.q * 1000.0f));
     s.ud_mv = static_cast<int32_t>(lroundf(motor.voltage.d * 1000.0f));
-    s.uvector_mv = static_cast<int32_t>(lroundf(
-        hypotf(motor.voltage.q, motor.voltage.d) * 1000.0f));
   }
   writeSnapshot(s);
 }
@@ -708,9 +705,6 @@ void sendTelemetry() {
   e.putI16(static_cast<int16_t>(constrain(s.iq_user_ma, -32768, 32767)));
   e.putI16(static_cast<int16_t>(constrain(s.id_ma, -32768, 32767)));
   e.putI32(s.velocity_user_mrad_s);
-  e.putI32(s.uq_mv);
-  e.putI32(s.ud_mv);
-  e.putI32(s.uvector_mv);
   e.putU8(static_cast<uint8_t>(s.fault));
   e.putU16(last_control_sequence_received);
   ++telemetry_sequence;

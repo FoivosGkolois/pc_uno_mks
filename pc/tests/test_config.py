@@ -55,15 +55,6 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ToolConfig(command_sign=0).validate()
 
-    def test_voltage_limit_accepts_36_v(self):
-        cfg = ToolConfig(voltage_limit_v=36.0)
-        cfg.validate()
-
-    def test_voltage_limit_rejects_above_36_v(self):
-        cfg = ToolConfig(voltage_limit_v=36.001)
-        with self.assertRaises(ValueError):
-            cfg.validate()
-
 
 if __name__ == "__main__":
     unittest.main()

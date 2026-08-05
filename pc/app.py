@@ -102,9 +102,6 @@ class RuntimeApp(tk.Tk):
         self.iq = deque(maxlen=30000)
         self.id_current = deque(maxlen=30000)
         self.velocity = deque(maxlen=30000)
-        self.uq = deque(maxlen=30000)
-        self.ud = deque(maxlen=30000)
-        self.uvector = deque(maxlen=30000)
 
         self._build_style()
         self._build_ui()
@@ -295,11 +292,9 @@ class RuntimeApp(tk.Tk):
         notebook.grid(row=1, column=0, sticky="nsew")
         current_tab = ttk.Frame(notebook)
         command_tab = ttk.Frame(notebook)
-        voltage_tab = ttk.Frame(notebook)
         events_tab = ttk.Frame(notebook)
         notebook.add(current_tab, text="DQ current")
         notebook.add(command_tab, text="Iq target")
-        notebook.add(voltage_tab, text="DQ voltage")
         notebook.add(events_tab, text="Events")
 
         self.current_fig = Figure(figsize=(8, 5), dpi=100)
@@ -312,38 +307,6 @@ class RuntimeApp(tk.Tk):
         self.command_velocity_ax = self.command_ax.twinx()
         self.command_canvas = FigureCanvasTkAgg(self.command_fig, master=command_tab)
         self.command_canvas.get_tk_widget().pack(fill="both", expand=True)
-
-        voltage_controls = ttk.Frame(voltage_tab)
-        voltage_controls.pack(fill="x", padx=6, pady=(5, 0))
-        self.voltage_line_specs = {
-            "uq": ("Uq", "#00a6fb"),
-            "ud": ("Ud", "#ef476f"),
-            "uvector": ("Uvector", "#06d6a0"),
-            "velocity": ("Velocity", "#f2c94c"),
-        }
-        self.voltage_line_enabled = {
-            key: tk.BooleanVar(value=True) for key in self.voltage_line_specs
-        }
-        for key, (label, color) in self.voltage_line_specs.items():
-            selector = ttk.Frame(voltage_controls)
-            selector.pack(side="left", padx=(0, 12))
-            swatch = tk.Canvas(
-                selector, width=28, height=12, bg=BG,
-                highlightthickness=0, borderwidth=0,
-            )
-            swatch.create_line(3, 6, 25, 6, fill=color, width=2)
-            swatch.pack(side="left", padx=(0, 2))
-            ttk.Checkbutton(
-                selector, text=label,
-                variable=self.voltage_line_enabled[key],
-                command=self._redraw,
-            ).pack(side="left")
-
-        self.voltage_fig = Figure(figsize=(8, 5), dpi=100)
-        self.voltage_ax = self.voltage_fig.add_subplot(111)
-        self.voltage_velocity_ax = self.voltage_ax.twinx()
-        self.voltage_canvas = FigureCanvasTkAgg(self.voltage_fig, master=voltage_tab)
-        self.voltage_canvas.get_tk_widget().pack(fill="both", expand=True)
 
         self.log_text = tk.Text(events_tab, bg="#090d12", fg=TEXT,
                                 insertbackground=TEXT, relief="flat", wrap="none")
@@ -432,9 +395,6 @@ class RuntimeApp(tk.Tk):
         self.iq.clear()
         self.id_current.clear()
         self.velocity.clear()
-        self.uq.clear()
-        self.ud.clear()
-        self.uvector.clear()
         self.plot_t0_mks_ms = None
         self.last_sample_seq = None
         self.dropped_samples = 0
@@ -1011,9 +971,6 @@ class RuntimeApp(tk.Tk):
         iq = float(sample.get("iq_ma", 0)) / 1000.0
         id_current = float(sample.get("id_ma", 0)) / 1000.0
         velocity = float(sample.get("velocity_mrad_s", 0)) / 1000.0
-        uq = float(sample.get("uq_mv", 0)) / 1000.0
-        ud = float(sample.get("ud_mv", 0)) / 1000.0
-        uvector = float(sample.get("uvector_mv", 0)) / 1000.0
         fault = str(sample.get("fault", "NONE"))
         if fault not in {"", "NONE"}:
             self.fault = fault
@@ -1032,9 +989,6 @@ class RuntimeApp(tk.Tk):
             self.iq.append(iq)
             self.id_current.append(id_current)
             self.velocity.append(velocity)
-            self.uq.append(uq)
-            self.ud.append(ud)
-            self.uvector.append(uvector)
 
         self.logger.sample({
             "pc_frame_seq": sample.get("pc_frame_seq", ""),
@@ -1045,9 +999,6 @@ class RuntimeApp(tk.Tk):
             "iq_a": iq,
             "id_a": id_current,
             "velocity_rad_s": velocity,
-            "uq_v": uq,
-            "ud_v": ud,
-            "uvector_v": uvector,
             "dropped_samples_total": self.dropped_samples,
         })
         self.logger.uno_mks({
@@ -1064,7 +1015,6 @@ class RuntimeApp(tk.Tk):
             f"Motor enabled: {self.enabled} | fault={fault}\n"
             f"Iq target / measured / Id: {target_iq:+.4f} / {iq:+.4f} / {id_current:+.4f} A\n"
             f"Encoder velocity: {velocity:+.4f} rad/s\n"
-            f"Uq / Ud / Uvector: {uq:+.4f} / {ud:+.4f} / {uvector:+.4f} V\n"
             f"MKS telemetry sequence: {sequence} | missing MKS samples: {self.dropped_samples}\n"
             f"PC ASCII sequence gaps: {self.pc_ascii_drops}\n"
             f"Last control sequence seen by MKS: {int(sample.get('mks_last_control_seq', 0))}\n"
@@ -1176,44 +1126,6 @@ class RuntimeApp(tk.Tk):
         )
         self.command_fig.tight_layout()
         self.command_canvas.draw_idle()
-
-        self.voltage_ax.clear()
-        self.voltage_velocity_ax.clear()
-        self._style_axis(
-            self.voltage_fig, self.voltage_ax, "MKS test time [s]", "Voltage [V]"
-        )
-        self.voltage_velocity_ax.yaxis.set_label_position("right")
-        self.voltage_velocity_ax.yaxis.tick_right()
-        self.voltage_velocity_ax.set_ylabel(
-            "Measured velocity [rad/s]", color=self.voltage_line_specs["velocity"][1], labelpad=12
-        )
-        self.voltage_velocity_ax.tick_params(axis="y", colors="#f2c94c")
-        for spine in self.voltage_velocity_ax.spines.values():
-            spine.set_color(MUTED)
-
-        if self.voltage_line_enabled["uq"].get():
-            self.voltage_ax.plot(
-                self.t, self.uq, linewidth=1.3,
-                color=self.voltage_line_specs["uq"][1],
-            )
-        if self.voltage_line_enabled["ud"].get():
-            self.voltage_ax.plot(
-                self.t, self.ud, linewidth=1.2,
-                color=self.voltage_line_specs["ud"][1],
-            )
-        if self.voltage_line_enabled["uvector"].get():
-            self.voltage_ax.plot(
-                self.t, self.uvector, linewidth=1.3,
-                color=self.voltage_line_specs["uvector"][1],
-            )
-        if self.voltage_line_enabled["velocity"].get():
-            self.voltage_velocity_ax.plot(
-                self.t, displayed_velocity, linewidth=1.2,
-                color=self.voltage_line_specs["velocity"][1],
-            )
-        self.voltage_ax.margins(x=0.01)
-        self.voltage_fig.tight_layout()
-        self.voltage_canvas.draw_idle()
 
     def close(self):
         self._safe_stop_before_disconnect()

@@ -1,30 +1,29 @@
-PATCH 1 SUMMARY — UNO R4 WIFI MIGRATION
-=======================================
+PATCH: MotorConfiguration block
 
-AFFECTED AREA
-- Gateway firmware board/runtime layer
-- PC labels and test paths
-- RAM-heavy firmware test capture
-- Safe default configuration
+Στόχος:
+Συγκέντρωση όλων των μόνιμων motor configuration values που στέλνονται από το PC προς το UNO R4/MKS σε ένα καθαρό block, χωρίς αλλαγή runtime συμπεριφοράς ή protocol.
 
-MAIN RISK
-- The UNO R4 uses a cooperative loop instead of the UNO Q Zephyr task. Hardware timing must be verified with GUI/logging active.
+Νέο block:
+pc/motor_configuration.py
 
-IMPLEMENTED
-- UNO R4 WiFi-only gateway firmware.
-- PC USB remains Serial.
-- MKS UART is Serial1 on D1/TX and D0/RX.
-- Removed UNO Q / Zephyr / R4 Minima paths.
-- Removed the 6000-sample (~114 kB) firmware capture buffer.
-- Test telemetry now streams live through a bounded 8-sample queue.
-- Reduced critical USB queue to 8 records.
-- Motor-link/STOP/watchdog service runs before PC output.
-- Default effort changed from 1.0 to 0.0.
-- MKS firmware behavior and R4-MKS binary protocol semantics remain unchanged.
-- Existing standalone GUI workflow remains.
+Περιέχει μόνο:
+- voltage_limit_v
+- q-axis P / I / Tf
+- d-axis P / I / Tf
+- iq_limit_a
 
-NOT INCLUDED
-- No Thesis integration.
-- No movement of ramps/test workflow to PC.
-- No effort-protocol redesign.
-- No current-limit changes.
+Δεν περιέχει:
+- link_dq (μένει καθαρά PC-side convenience)
+- effort
+- test duration
+- current slew
+- timed-test logic
+
+Αλλαγές:
+- CONFIG_INIT payload πλέον παράγεται από MotorConfiguration.
+- APPLY_PI payload πλέον παράγεται από MotorConfiguration.
+- Το iq_limit του ENABLE πλέον παράγεται από MotorConfiguration.
+- Slew και timed-test settings παραμένουν ακριβώς όπως πριν.
+- Δεν αλλάζει κανένα firmware αρχείο.
+- Δεν αλλάζει το binary/ASCII protocol.
+- Δεν αλλάζει το safety flow.

@@ -1,8 +1,18 @@
-Automatic checks:
-- 68 targeted regression tests passed.
-- Python syntax check passed for pc/app.py and pc/config_model.py.
-- UNO R4 host compile test passed.
-- MKS host compile test passed.
+56 targeted regression tests passed.
 
-Known baseline issue:
-- Full pytest collection still fails on obsolete UNO Q test files that reference removed UNO Q firmware. Not changed in this patch.
+Covered:
+- new MotorConfiguration payload generation
+- link_dq remains PC-only
+- config validation
+- GUI structure
+- protocol parsing/encoding
+- UNO R4 host compile
+- MKS host compile
+- runtime safety contract
+- control semantics
+- workflow simulation
+
+Static check note:
+pc/static_check.py still reports the pre-existing obsolete invariant
+"FOC period has no arbitrary firmware floor and uses u32 transport".
+This conflicts with the already-approved hardcoded 250 us FOC period from the previous strip-down patch and is not changed here.

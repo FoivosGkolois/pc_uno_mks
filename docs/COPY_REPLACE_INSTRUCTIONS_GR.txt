@@ -1,8 +1,17 @@
-1. Κάνε extract το ZIP στη ρίζα του υπάρχοντος pc_uno_mks project.
-2. Επίλεξε overwrite/replace για όλα τα αρχεία.
-3. Μην διαγράψεις κανένα άλλο αρχείο.
-4. Ανέβασε ξανά και τα δύο firmware:
-   - firmware/UNOR4_WIFI_MKS_GATEWAY/UNOR4_WIFI_MKS_GATEWAY.ino στο UNO R4 WiFi
-   - firmware/MKS_UART_SLAVE_STEP1/MKS_UART_SLAVE_STEP1.ino στο MKS ESP32
-5. Τρέξε το GUI και επιβεβαίωσε ότι οι αφαιρεμένες επιλογές δεν εμφανίζονται.
-6. Κάνε INIT με motor unloaded και επιβεβαίωσε ότι το motor καταλήγει disabled.
+ΠΡΟΫΠΟΘΕΣΗ:
+Έχει ήδη εφαρμοστεί το προηγούμενο patch:
+pc_uno_mks_FIRST_STRIP_FIXED_SETTINGS_PATCH.zip
+
+ΑΝΤΙΓΡΑΦΗ:
+1. Κλείσε το GUI.
+2. Άνοιξε τη ρίζα του pc_uno_mks project.
+3. Αντέγραψε και αντικατάστησε:
+   - pc/app.py
+4. Αντέγραψε ως νέα αρχεία:
+   - pc/motor_configuration.py
+   - pc/tests/test_motor_configuration.py
+5. Δεν διαγράφεται κανένα αρχείο.
+6. Δεν απαιτείται νέο firmware upload, επειδή το patch είναι αποκλειστικά PC-side refactor.
+
+ΕΛΕΓΧΟΣ:
+python -m pytest -q pc/tests/test_motor_configuration.py pc/tests/test_config.py pc/tests/test_gui_structure.py pc/tests/test_protocol.py pc/tests/test_binary_stream_protocol.py pc/tests/test_unor4_host_compile.py pc/tests/test_mks_host_compile.py pc/tests/test_runtime_safety_contract.py pc/tests/test_control_semantics.py pc/tests/test_workflow_simulation.py

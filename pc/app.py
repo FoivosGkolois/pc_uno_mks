@@ -12,12 +12,14 @@ from matplotlib.figure import Figure
 
 if __package__:
     from .config_model import ToolConfig, load_config, save_config
-    from .protocol import build_command, microseconds, milli, parse_line
+    from .motor_configuration import MotorConfiguration
+    from .protocol import build_command, milli, parse_line
     from .serial_client import SerialClient
     from .session_logger import SessionLogger
 else:
     from config_model import ToolConfig, load_config, save_config
-    from protocol import build_command, microseconds, milli, parse_line
+    from motor_configuration import MotorConfiguration
+    from protocol import build_command, milli, parse_line
     from serial_client import SerialClient
     from session_logger import SessionLogger
 
@@ -464,15 +466,8 @@ class RuntimeApp(tk.Tk):
         self.client.send(build_command(command_id, name, **values))
         return command_id
 
-    def _pi_fields(self) -> dict[str, int]:
-        return {
-            "p_q_milli": milli(self.cfg.p_q),
-            "i_q_milli": milli(self.cfg.i_q),
-            "tf_q_us": microseconds(self.cfg.tf_q_s),
-            "p_d_milli": milli(self.cfg.p_d),
-            "i_d_milli": milli(self.cfg.i_d),
-            "tf_d_us": microseconds(self.cfg.tf_d_s),
-        }
+    def _motor_configuration(self) -> MotorConfiguration:
+        return MotorConfiguration.from_tool_config(self.cfg)
 
     def initialize_foc(self):
         try:
@@ -483,10 +478,7 @@ class RuntimeApp(tk.Tk):
             if self.initialized:
                 raise RuntimeError("MKS is already initialized")
             self._save_current_config()
-            fields = {
-                "voltage_limit_mv": milli(self.cfg.voltage_limit_v),
-                **self._pi_fields(),
-            }
+            fields = self._motor_configuration().initialization_fields()
             self._send("CONFIG_INIT", on_ack=self._after_init_config, **fields)
             self.status_var.set("CONFIGURING")
         except Exception as exc:
@@ -529,7 +521,11 @@ class RuntimeApp(tk.Tk):
             if self.enabled:
                 raise RuntimeError("Disable the motor before changing PI")
             self._save_current_config()
-            self._send("APPLY_PI", on_done=self._after_pi, **self._pi_fields())
+            self._send(
+                "APPLY_PI",
+                on_done=self._after_pi,
+                **self._motor_configuration().pi_fields(),
+            )
             self.status_var.set("APPLYING PI")
         except Exception as exc:
             messagebox.showerror("Cannot apply PI", str(exc))
@@ -553,7 +549,7 @@ class RuntimeApp(tk.Tk):
             self.client.set_keepalive_enabled(True)
             self._send(
                 "ENABLE", on_ack=self._after_enable,
-                iq_limit_ma=milli(self.cfg.iq_limit_a),
+                **self._motor_configuration().enable_fields(),
                 slew_ma_s=milli(self.cfg.current_slew_a_s),
             )
             self.status_var.set("ENABLING AT ZERO")

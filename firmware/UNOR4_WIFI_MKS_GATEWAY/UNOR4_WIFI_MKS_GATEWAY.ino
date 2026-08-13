@@ -87,8 +87,16 @@ struct UsbCommand {
   int32_t p_d_milli = 0;
   int32_t i_d_milli = 0;
   uint32_t tf_d_us = 0;
+  int32_t mode = 0;
   int32_t effort_milli = 0;
+  int32_t max_effort_milli = 0;
+  int32_t step_milli = 0;
+  int32_t amplitude_milli = 0;
+  int32_t offset_milli = 0;
+  uint32_t frequency_millihz = 0;
   uint32_t duration_ms = 0;
+  uint32_t zero_ms = 0;
+  uint32_t pulse_count = 0;
   int32_t iq_limit_ma = 0;
   int32_t slew_ma_s = 0;
   int32_t command_sign = 0;
@@ -855,8 +863,16 @@ bool parseUsbCommand(char* line, UsbCommand& out) {
     else if (strcmp(key, "p_d_milli") == 0) pc_ascii::parseSigned32(value, out.p_d_milli);
     else if (strcmp(key, "i_d_milli") == 0) pc_ascii::parseSigned32(value, out.i_d_milli);
     else if (strcmp(key, "tf_d_us") == 0) pc_ascii::parseUnsigned32(value, out.tf_d_us);
+    else if (strcmp(key, "mode") == 0) pc_ascii::parseSigned32(value, out.mode);
     else if (strcmp(key, "effort_milli") == 0) pc_ascii::parseSigned32(value, out.effort_milli);
+    else if (strcmp(key, "max_effort_milli") == 0) pc_ascii::parseSigned32(value, out.max_effort_milli);
+    else if (strcmp(key, "step_milli") == 0) pc_ascii::parseSigned32(value, out.step_milli);
+    else if (strcmp(key, "amplitude_milli") == 0) pc_ascii::parseSigned32(value, out.amplitude_milli);
+    else if (strcmp(key, "offset_milli") == 0) pc_ascii::parseSigned32(value, out.offset_milli);
+    else if (strcmp(key, "frequency_millihz") == 0) pc_ascii::parseUnsigned32(value, out.frequency_millihz);
     else if (strcmp(key, "duration_ms") == 0) pc_ascii::parseUnsigned32(value, out.duration_ms);
+    else if (strcmp(key, "zero_ms") == 0) pc_ascii::parseUnsigned32(value, out.zero_ms);
+    else if (strcmp(key, "pulse_count") == 0) pc_ascii::parseUnsigned32(value, out.pulse_count);
     else if (strcmp(key, "iq_limit_ma") == 0) pc_ascii::parseSigned32(value, out.iq_limit_ma);
     else if (strcmp(key, "slew_ma_s") == 0) pc_ascii::parseSigned32(value, out.slew_ma_s);
     else if (strcmp(key, "command_sign") == 0) pc_ascii::parseSigned32(value, out.command_sign);
@@ -1027,24 +1043,116 @@ void handleControlCommand(const UsbCommand& cmd) {
       sendUsbNack(cmd.id, cmd.name, "TEST_ALREADY_ACTIVE");
       return;
     }
-    if (cmd.effort_milli < -1000 || cmd.effort_milli > 1000) {
-      sendUsbNack(cmd.id, cmd.name, "EFFORT_RANGE");
+    if (cmd.mode < 0 || cmd.mode > 3) {
+      sendUsbNack(cmd.id, cmd.name, "TEST_MODE_RANGE");
       return;
     }
-    if (cmd.duration_ms < kMinTestDurationMs ||
-        cmd.duration_ms > kMaxTestDurationMs) {
-      sendUsbNack(cmd.id, cmd.name, "DURATION_RANGE");
-      return;
+
+    const standalone_test::TestMode mode =
+        static_cast<standalone_test::TestMode>(cmd.mode);
+    switch (mode) {
+      case standalone_test::TestMode::LEGACY:
+        if (cmd.effort_milli < -1000 || cmd.effort_milli > 1000) {
+          sendUsbNack(cmd.id, cmd.name, "EFFORT_RANGE");
+          return;
+        }
+        if (cmd.duration_ms < kMinTestDurationMs ||
+            cmd.duration_ms > kMaxTestDurationMs) {
+          sendUsbNack(cmd.id, cmd.name, "DURATION_RANGE");
+          return;
+        }
+        break;
+
+      case standalone_test::TestMode::PULSE:
+        if (cmd.effort_milli < -1000 || cmd.effort_milli > 1000) {
+          sendUsbNack(cmd.id, cmd.name, "EFFORT_RANGE");
+          return;
+        }
+        if (cmd.duration_ms < 10 || cmd.duration_ms > kMaxTestDurationMs ||
+            cmd.zero_ms > kMaxTestDurationMs) {
+          sendUsbNack(cmd.id, cmd.name, "PULSE_DURATION_RANGE");
+          return;
+        }
+        if (cmd.pulse_count < 1 || cmd.pulse_count > 1000) {
+          sendUsbNack(cmd.id, cmd.name, "PULSE_COUNT_RANGE");
+          return;
+        }
+        break;
+
+      case standalone_test::TestMode::STAIRCASE:
+        if (cmd.max_effort_milli < -1000 || cmd.max_effort_milli > 1000) {
+          sendUsbNack(cmd.id, cmd.name, "MAX_EFFORT_RANGE");
+          return;
+        }
+        if (cmd.step_milli < 1 || cmd.step_milli > 1000) {
+          sendUsbNack(cmd.id, cmd.name, "STEP_RANGE");
+          return;
+        }
+        if (cmd.duration_ms < 10 || cmd.duration_ms > kMaxTestDurationMs) {
+          sendUsbNack(cmd.id, cmd.name, "STEP_DURATION_RANGE");
+          return;
+        }
+        break;
+
+      case standalone_test::TestMode::SINE:
+        if (cmd.amplitude_milli < 0 || cmd.amplitude_milli > 1000 ||
+            cmd.offset_milli < -1000 || cmd.offset_milli > 1000 ||
+            (cmd.offset_milli < 0 ? -cmd.offset_milli : cmd.offset_milli) +
+                    cmd.amplitude_milli >
+                1000) {
+          sendUsbNack(cmd.id, cmd.name, "SINE_EFFORT_RANGE");
+          return;
+        }
+        if (cmd.frequency_millihz < 10 || cmd.frequency_millihz > 20000) {
+          sendUsbNack(cmd.id, cmd.name, "SINE_FREQUENCY_RANGE");
+          return;
+        }
+        if (cmd.duration_ms < kMinTestDurationMs ||
+            cmd.duration_ms > kMaxTestDurationMs) {
+          sendUsbNack(cmd.id, cmd.name, "DURATION_RANGE");
+          return;
+        }
+        break;
     }
-    motor_backend.configureProfile(cmd.iq_limit_ma, cmd.slew_ma_s);
+
     if (test_stream_active || test_data_end_pending || telemetry_count != 0) {
       sendUsbNack(cmd.id, cmd.name, "PREVIOUS_TEST_DATA_PENDING");
       return;
     }
+
+    motor_backend.configureProfile(cmd.iq_limit_ma, cmd.slew_ma_s);
+    const uint32_t now_ms = millis();
+    bool started = false;
+    switch (mode) {
+      case standalone_test::TestMode::LEGACY:
+        started = standalone_test_controller.startLegacy(
+            standalone_test::effortFromMilli(cmd.effort_milli),
+            cmd.duration_ms, now_ms);
+        break;
+      case standalone_test::TestMode::PULSE:
+        started = standalone_test_controller.startPulse(
+            standalone_test::effortFromMilli(cmd.effort_milli),
+            cmd.duration_ms, cmd.zero_ms, cmd.pulse_count, now_ms);
+        break;
+      case standalone_test::TestMode::STAIRCASE:
+        started = standalone_test_controller.startStaircase(
+            standalone_test::effortFromMilli(cmd.max_effort_milli),
+            standalone_test::effortFromMilli(cmd.step_milli),
+            cmd.duration_ms, now_ms);
+        break;
+      case standalone_test::TestMode::SINE:
+        started = standalone_test_controller.startSine(
+            standalone_test::effortFromMilli(cmd.amplitude_milli),
+            cmd.frequency_millihz, cmd.duration_ms,
+            standalone_test::effortFromMilli(cmd.offset_milli), now_ms);
+        break;
+    }
+    if (!started) {
+      sendUsbNack(cmd.id, cmd.name, "TEST_START_REJECTED");
+      return;
+    }
+
     resetTestStream();
-    standalone_test_controller.start(
-        standalone_test::effortFromMilli(cmd.effort_milli),
-        cmd.duration_ms, millis());
     test_start_event_pending = true;
     updateSharedPcKeepalive();
     sendUsbAck(cmd.id, cmd.name, "TEST_ACCEPTED");
@@ -1556,6 +1664,15 @@ void emitTestEvent(standalone_test::TestEvent event) {
       sendUsbEvent("WARN", "TEST_ABORTED", "TARGET_ZERO");
       requestTestStreamFinish();
       break;
+    case standalone_test::TestEvent::STABILIZATION_STARTED:
+      sendUsbEvent("INFO", "TEST_STABILIZATION_STARTED", "OFFSET_REACHED_2S");
+      break;
+    case standalone_test::TestEvent::SINE_STARTED:
+      sendUsbEvent("INFO", "TEST_SINE_STARTED", "STABILIZATION_COMPLETE");
+      break;
+    case standalone_test::TestEvent::RETURN_TO_ZERO_STARTED:
+      sendUsbEvent("INFO", "TEST_RAMP_DOWN_STARTED", "PROFILE_COMPLETE");
+      break;
     case standalone_test::TestEvent::NONE:
       break;
   }
@@ -1585,12 +1702,17 @@ void serviceControlStream() {
       : static_cast<uint32_t>(now_us - last_control_us);
   last_control_us = now_us;
 
+  const uint32_t now_ms = millis();
   float requested_effort = 0.0f;
   if (gateway_mode == GatewayMode::ENABLED) {
-    requested_effort = standalone_test_controller.requestedEffort();
+    requested_effort = standalone_test_controller.requestedEffort(now_ms);
   }
   motor_backend.setEffort(requested_effort);
-  motor_backend.service(dt_us);
+  const bool sine_active =
+      standalone_test_controller.active() &&
+      standalone_test_controller.mode() == standalone_test::TestMode::SINE &&
+      standalone_test_controller.phase() == standalone_test::TestPhase::SINE_ACTIVE;
+  motor_backend.service(dt_us, !sine_active);
 
   uint8_t payload[binary_link::kControlPayloadSize]{};
   Encoder encoder(payload, sizeof(payload));
@@ -1608,18 +1730,52 @@ void serviceControlStream() {
         standalone_test_controller.active()) {
       if (test_start_event_pending) {
         test_start_event_pending = false;
-        char detail[160]{};
-        snprintf(detail, sizeof(detail),
-                 "EFFORT_MILLI_%ld_HOLD_MS_%lu_IQ_LIMIT_MA_%ld_SLEW_MA_S_%ld",
-                 static_cast<long>(mks_backend::effortToMilli(
-                     standalone_test_controller.effort())),
-                 static_cast<unsigned long>(standalone_test_controller.holdMs()),
-                 static_cast<long>(motor_backend.iqLimitMa()),
-                 static_cast<long>(motor_backend.slewMaPerSecond()));
+        char detail[180]{};
+        switch (standalone_test_controller.mode()) {
+          case standalone_test::TestMode::LEGACY:
+            snprintf(detail, sizeof(detail),
+                     "MODE_LEGACY_EFFORT_MILLI_%ld_HOLD_MS_%lu_IQ_LIMIT_MA_%ld_SLEW_MA_S_%ld",
+                     static_cast<long>(mks_backend::effortToMilli(
+                         standalone_test_controller.effort())),
+                     static_cast<unsigned long>(standalone_test_controller.holdMs()),
+                     static_cast<long>(motor_backend.iqLimitMa()),
+                     static_cast<long>(motor_backend.slewMaPerSecond()));
+            break;
+          case standalone_test::TestMode::PULSE:
+            snprintf(detail, sizeof(detail),
+                     "MODE_PULSE_EFFORT_MILLI_%ld_HOLD_MS_%lu_ZERO_MS_%lu_COUNT_%lu",
+                     static_cast<long>(mks_backend::effortToMilli(
+                         standalone_test_controller.effort())),
+                     static_cast<unsigned long>(standalone_test_controller.holdMs()),
+                     static_cast<unsigned long>(standalone_test_controller.zeroMs()),
+                     static_cast<unsigned long>(standalone_test_controller.pulseCount()));
+            break;
+          case standalone_test::TestMode::STAIRCASE:
+            snprintf(detail, sizeof(detail),
+                     "MODE_STAIRCASE_MAX_MILLI_%ld_STEP_MILLI_%ld_HOLD_MS_%lu",
+                     static_cast<long>(mks_backend::effortToMilli(
+                         standalone_test_controller.maxEffort())),
+                     static_cast<long>(mks_backend::effortToMilli(
+                         standalone_test_controller.stepEffort())),
+                     static_cast<unsigned long>(standalone_test_controller.holdMs()));
+            break;
+          case standalone_test::TestMode::SINE:
+            snprintf(detail, sizeof(detail),
+                     "MODE_SINE_A_MILLI_%ld_F_MILLIHZ_%lu_DURATION_MS_%lu_OFFSET_MILLI_%ld",
+                     static_cast<long>(mks_backend::effortToMilli(
+                         standalone_test_controller.sineAmplitude())),
+                     static_cast<unsigned long>(
+                         standalone_test_controller.sineFrequencyMillihz()),
+                     static_cast<unsigned long>(
+                         standalone_test_controller.sineDurationMs()),
+                     static_cast<long>(mks_backend::effortToMilli(
+                         standalone_test_controller.sineOffset())));
+            break;
+        }
         sendUsbEvent("INFO", "TEST_STARTED", detail);
       }
       emitTestEvent(standalone_test_controller.update(
-          millis(), motor_backend.appliedInternalUa(),
+          now_ms, motor_backend.appliedInternalUa(),
           motor_backend.desiredInternalUa()));
     }
   }

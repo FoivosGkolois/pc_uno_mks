@@ -10,7 +10,7 @@ MKS_PATH = ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "MKS_UART_SLAVE_STEP1.in
 UNO_HEADER = ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "BinaryLinkProtocol.h"
 MKS_HEADER = ROOT / "firmware" / "MKS_UART_SLAVE_STEP1" / "BinaryLinkProtocol.h"
 APP = ROOT / "pc" / "app.py"
-CONFIG = ROOT / "config" / "user_settings.json"
+CONFIG_MODEL = ROOT / "pc" / "config_model.py"
 SERIAL_CLIENT = ROOT / "pc" / "serial_client.py"
 STANDALONE_TEST = ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "StandaloneTestController.h"
 MOTOR_BACKEND = ROOT / "firmware" / "UNOR4_WIFI_MKS_GATEWAY" / "MksMotorBackend.h"
@@ -50,7 +50,7 @@ checks: list[tuple[bool, str]] = [
      "Bench sequence removed"),
     ("RUN_VOLTAGE" not in app + uno + mks,
      "Voltage test modes removed"),
-    ('"effort": 0.0' in CONFIG.read_text(encoding="utf-8"),
+    ("effort: float = 0.0" in CONFIG_MODEL.read_text(encoding="utf-8"),
      "Default effort is zero"),
     (('py -3.12 pc\\app.py' in (ROOT / "01_RUN_GUI.bat").read_text(encoding="utf-8") or
       'pyw -3.12 pc\\app.py' in (ROOT / "01_RUN_GUI.bat").read_text(encoding="utf-8")),

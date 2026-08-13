@@ -256,17 +256,69 @@ class RuntimeApp(tk.Tk):
             row=8, column=0, columnspan=2, sticky="ew", padx=6, pady=7
         )
 
-        manual = ttk.Labelframe(parent, text="3. Timed effort test")
+        manual = ttk.Labelframe(parent, text="3. Deterministic effort profile")
         manual.grid(row=2, column=0, sticky="ew", pady=4)
         manual.columnconfigure(1, weight=1)
-        self._entry(manual, 0, "effort", "Effort command [-1, +1]")
-        self._entry(manual, 1, "test_duration_s", "Target hold duration [s]")
-        self._entry(manual, 2, "iq_limit_a", "User Iq limit [A]")
-        self._entry(manual, 3, "current_slew_a_s", "Iq slew [A/s]")
+
+        ttk.Label(manual, text="Profile mode").grid(row=0, column=0, sticky="w", padx=6, pady=3)
+        self.test_mode = tk.StringVar(value="Legacy")
+        self.vars["test_mode"] = self.test_mode
+        mode_combo = ttk.Combobox(
+            manual,
+            textvariable=self.test_mode,
+            state="readonly",
+            values=["Legacy", "Pulse", "Staircase", "Sine"],
+        )
+        mode_combo.grid(row=0, column=1, sticky="ew", padx=6, pady=3)
+        mode_combo.bind("<<ComboboxSelected>>", self._update_test_mode)
+
+        self._entry(manual, 1, "iq_limit_a", "User Iq limit [A]")
+        self._entry(manual, 2, "current_slew_a_s", "Ramp Iq slew [A/s]")
+
+        self.profile_frames: dict[str, ttk.Frame] = {}
+
+        legacy = ttk.Frame(manual)
+        legacy.columnconfigure(1, weight=1)
+        self._entry(legacy, 0, "effort", "Effort command [-1, +1]")
+        self._entry(legacy, 1, "test_duration_s", "Target hold duration [s]")
+        self.profile_frames["Legacy"] = legacy
+
+        pulse = ttk.Frame(manual)
+        pulse.columnconfigure(1, weight=1)
+        self._entry(pulse, 0, "pulse_effort", "Effort target [-1, +1]")
+        self._entry(pulse, 1, "pulse_hold_s", "Hold after Iq target [s]")
+        self._entry(pulse, 2, "pulse_zero_s", "Time at zero [s]")
+        self._entry(pulse, 3, "pulse_count", "Pulse count")
+        self.profile_frames["Pulse"] = pulse
+
+        staircase = ttk.Frame(manual)
+        staircase.columnconfigure(1, weight=1)
+        self._entry(staircase, 0, "staircase_max_effort", "Max effort [-1, +1]")
+        self._entry(staircase, 1, "staircase_effort_step", "Effort step")
+        self._entry(staircase, 2, "staircase_hold_s", "Step hold after Iq target [s]")
+        self.profile_frames["Staircase"] = staircase
+
+        sine = ttk.Frame(manual)
+        sine.columnconfigure(1, weight=1)
+        self._entry(sine, 0, "sine_amplitude", "Amplitude")
+        self._entry(sine, 1, "sine_frequency_hz", "Frequency [Hz]")
+        self._entry(sine, 2, "sine_duration_s", "Active sine duration [s]")
+        self._entry(sine, 3, "sine_offset", "Effort offset [-1, +1]")
+        ttk.Label(
+            sine,
+            text="Sine starts after ramp-to-offset + fixed 2 s stabilization.",
+            style="Muted.TLabel",
+            wraplength=360,
+        ).grid(row=4, column=0, columnspan=2, sticky="w", padx=6, pady=(2, 4))
+        self.profile_frames["Sine"] = sine
+
+        for frame in self.profile_frames.values():
+            frame.grid(row=3, column=0, columnspan=2, sticky="ew", padx=0, pady=(4, 0))
+
         ttk.Button(manual, text="ENABLE MOTOR AT ZERO", command=self.enable_motor).grid(
             row=4, column=0, columnspan=2, sticky="ew", padx=6, pady=(7, 3)
         )
-        ttk.Button(manual, text="START TIMED TEST", command=self.start_test).grid(
+        ttk.Button(manual, text="START TEST", command=self.start_test).grid(
             row=5, column=0, columnspan=2, sticky="ew", padx=6, pady=3
         )
         ttk.Button(manual, text="ABORT TEST — RAMP TO ZERO", command=self.abort_test).grid(
@@ -278,12 +330,13 @@ class RuntimeApp(tk.Tk):
         ttk.Button(manual, text="RESET LATCHED FAULT", command=self.reset_fault).grid(
             row=8, column=0, columnspan=2, sticky="ew", padx=6, pady=(3, 7)
         )
-        ttk.Label(
+        self.profile_help = ttk.Label(
             manual,
-            text="The PC sends the test parameters once. UNO R4 runs ramp-up, hold and ramp-down "
-                 "and sends bounded Iq commands to MKS at 100 Hz.",
+            text="",
             style="Muted.TLabel", wraplength=390,
-        ).grid(row=9, column=0, columnspan=2, sticky="w", padx=6, pady=(0, 7))
+        )
+        self.profile_help.grid(row=9, column=0, columnspan=2, sticky="w", padx=6, pady=(0, 7))
+        self._update_test_mode()
 
     def _build_right(self, parent):
         parent.rowconfigure(1, weight=1)
@@ -332,13 +385,32 @@ class RuntimeApp(tk.Tk):
         ax.set_ylabel(ylabel)
         ax.grid(True, alpha=0.2)
 
+    def _update_test_mode(self, _event=None):
+        mode = self.test_mode.get() if hasattr(self, "test_mode") else "Legacy"
+        for name, frame in self.profile_frames.items():
+            if name == mode:
+                frame.grid()
+            else:
+                frame.grid_remove()
+
+        help_text = {
+            "Legacy": "Existing single target test is preserved unchanged.",
+            "Pulse": "0 → target → hold → 0 → zero wait → repeat. Hold starts only after Iq reaches target.",
+            "Staircase": "Steps are generated automatically up to max effort and back to zero. Each hold starts after Iq reaches its step target.",
+            "Sine": "0 → offset using ramp slew → 2 s stabilization → sine without extra slew shaping → safe ramp to zero.",
+        }.get(mode, "")
+        self.profile_help.configure(text=help_text)
+
     def _load_config(self):
         for key, value in self.cfg.to_dict().items():
             if key == "link_dq":
                 self.link_dq.set(bool(value))
+            elif key == "test_mode":
+                self.test_mode.set(str(value))
             elif key in self.vars:
                 self.vars[key].set(str(value))
         self._update_link()
+        self._update_test_mode()
 
     def _read_config(self) -> ToolConfig:
         cfg = ToolConfig(
@@ -350,10 +422,22 @@ class RuntimeApp(tk.Tk):
             p_d=float(self.vars["p_d"].get()),
             i_d=float(self.vars["i_d"].get()),
             tf_d_s=float(self.vars["tf_d_s"].get()),
+            test_mode=self.test_mode.get(),
             effort=float(self.vars["effort"].get()),
             test_duration_s=float(self.vars["test_duration_s"].get()),
             iq_limit_a=float(self.vars["iq_limit_a"].get()),
             current_slew_a_s=float(self.vars["current_slew_a_s"].get()),
+            pulse_effort=float(self.vars["pulse_effort"].get()),
+            pulse_hold_s=float(self.vars["pulse_hold_s"].get()),
+            pulse_zero_s=float(self.vars["pulse_zero_s"].get()),
+            pulse_count=int(self.vars["pulse_count"].get()),
+            staircase_max_effort=float(self.vars["staircase_max_effort"].get()),
+            staircase_effort_step=float(self.vars["staircase_effort_step"].get()),
+            staircase_hold_s=float(self.vars["staircase_hold_s"].get()),
+            sine_amplitude=float(self.vars["sine_amplitude"].get()),
+            sine_frequency_hz=float(self.vars["sine_frequency_hz"].get()),
+            sine_duration_s=float(self.vars["sine_duration_s"].get()),
+            sine_offset=float(self.vars["sine_offset"].get()),
         )
         cfg.validate()
         return cfg

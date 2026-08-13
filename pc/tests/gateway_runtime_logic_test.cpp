@@ -97,6 +97,67 @@ int main() {
   assert(backend.effort() == 0.0f);
   assert(backend.appliedInternalUa() == 0);
 
+  // Active sine may bypass the ramp slew without changing the default backend behavior.
+  backend.configure(1000, 10, 1);
+  backend.resetTarget();
+  backend.setEffort(0.5f);
+  backend.service(10000, false);
+  assert(backend.appliedInternalUa() == 500000);
+  backend.resetTarget();
+
+  // Repeated pulse: hold starts only at target, zero wait starts only at true zero.
+  TimedTestController pulse;
+  assert(pulse.startPulse(0.5f, 100, 50, 2, 0));
+  assert(pulse.requestedEffort(0) == 0.5f);
+  assert(pulse.update(0, 500000, 500000) == TestEvent::HOLD_STARTED);
+  assert(pulse.update(99, 500000, 500000) == TestEvent::NONE);
+  assert(pulse.update(100, 500000, 500000) == TestEvent::RAMP_DOWN_STARTED);
+  assert(pulse.requestedEffort(100) == 0.0f);
+  assert(pulse.update(110, 0, 0) == TestEvent::NONE);
+  assert(pulse.phase() == TestPhase::ZERO_WAIT);
+  assert(pulse.update(159, 0, 0) == TestEvent::NONE);
+  assert(pulse.update(160, 0, 0) == TestEvent::NONE);
+  assert(pulse.phase() == TestPhase::RAMP_UP);
+  assert(pulse.requestedEffort(160) == 0.5f);
+  assert(pulse.update(170, 500000, 500000) == TestEvent::HOLD_STARTED);
+  assert(pulse.update(270, 500000, 500000) == TestEvent::RAMP_DOWN_STARTED);
+  assert(pulse.update(280, 0, 0) == TestEvent::COMPLETE);
+  assert(!pulse.active());
+
+  // Staircase reaches the exact max even when step does not divide it, then mirrors down.
+  TimedTestController stair;
+  assert(stair.startStaircase(0.8f, 0.25f, 100, 0));
+  const int32_t expected_stair_milli[] = {250, 500, 750, 800, 750, 500, 250, 0};
+  uint32_t stair_now = 0;
+  for (size_t i = 0; i < 7; ++i) {
+    assert(standalone_test::effortToMilli(stair.requestedEffort(stair_now)) ==
+           expected_stair_milli[i]);
+    const int64_t target_ua = static_cast<int64_t>(expected_stair_milli[i]) * 1000LL;
+    assert(stair.update(stair_now, target_ua, target_ua) == TestEvent::HOLD_STARTED);
+    stair_now += 100;
+    assert(stair.update(stair_now, target_ua, target_ua) == TestEvent::NONE);
+    stair_now += 10;
+  }
+  assert(standalone_test::effortToMilli(stair.requestedEffort(stair_now)) == 0);
+  assert(stair.update(stair_now, 0, 0) == TestEvent::COMPLETE);
+  assert(!stair.active());
+
+  // Sine: ramp to offset, fixed 2 s stabilization, active sine, then safe zero return.
+  TimedTestController sine;
+  assert(sine.startSine(0.5f, 1000, 1000, 0.5f, 0));
+  assert(sine.requestedEffort(0) == 0.5f);
+  assert(sine.update(0, 500000, 500000) == TestEvent::STABILIZATION_STARTED);
+  assert(sine.update(1999, 500000, 500000) == TestEvent::NONE);
+  assert(sine.update(2000, 500000, 500000) == TestEvent::SINE_STARTED);
+  assert(standalone_test::effortToMilli(sine.requestedEffort(2000)) == 500);
+  assert(standalone_test::effortToMilli(sine.requestedEffort(2250)) == 1000);
+  assert(standalone_test::effortToMilli(sine.requestedEffort(2500)) == 500);
+  assert(standalone_test::effortToMilli(sine.requestedEffort(2750)) == 0);
+  assert(sine.update(3000, 500000, 500000) == TestEvent::RETURN_TO_ZERO_STARTED);
+  assert(sine.requestedEffort(3010) == 0.0f);
+  assert(sine.update(3010, 0, 0) == TestEvent::COMPLETE);
+  assert(!sine.active());
+
   // Every legacy GUI effort step maps to exactly the same internal target.
   // This proves that the new float boundary is behavior-preserving.
   const int32_t limits_ma[] = {50, 1000, 4000, 7000};

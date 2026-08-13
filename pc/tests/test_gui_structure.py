@@ -21,7 +21,7 @@ class GuiStructureTests(unittest.TestCase):
         for label in (
             "1. Exclusive initialization",
             "2. Current-mode PI",
-            "3. Timed effort test",
+            "3. Deterministic effort profile",
         ):
             self.assertIn(label, self.source)
 
@@ -45,10 +45,19 @@ class GuiStructureTests(unittest.TestCase):
         self.assertIn("RESET LATCHED FAULT", self.source)
         self.assertIn('self.motor_commands.stop(on_ack=self._after_stop)', self.source)
 
-    def test_timed_test_fields_and_actions_exist(self):
+    def test_profile_fields_and_actions_exist(self):
         controller_source = STANDALONE_CONTROLLER.read_text(encoding="utf-8")
-        self.assertIn("Target hold duration [s]", self.source)
-        self.assertIn("START TIMED TEST", self.source)
+        for text in (
+            "Profile mode", "Legacy", "Pulse", "Staircase", "Sine",
+            "Effort target [-1, +1]", "Hold after Iq target [s]",
+            "Time at zero [s]", "Pulse count",
+            "Max effort [-1, +1]", "Effort step",
+            "Step hold after Iq target [s]",
+            "Amplitude", "Frequency [Hz]", "Active sine duration [s]",
+            "Effort offset [-1, +1]", "fixed 2 s stabilization",
+        ):
+            self.assertIn(text, self.source)
+        self.assertIn("START TEST", self.source)
         self.assertIn("ABORT TEST — RAMP TO ZERO", self.source)
         self.assertIn('"START_TEST"', controller_source)
         self.assertIn('"ABORT_TEST"', controller_source)

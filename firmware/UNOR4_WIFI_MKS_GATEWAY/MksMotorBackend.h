@@ -66,7 +66,7 @@ class MksMotorBackend {
     effort_cmd_ = clampEffort(effort);
   }
 
-  void service(uint32_t dt_us) {
+  void service(uint32_t dt_us, bool apply_slew = true) {
     // Preserve the proven milli-effort mapping exactly while exposing only a
     // normalized float at the backend boundary. The integer exists only as a
     // local conversion until the later UNO-MKS protocol migration.
@@ -77,8 +77,9 @@ class MksMotorBackend {
     desired_internal_ua_ =
         static_cast<int64_t>(command_sign_) * desired_user_ua;
 
-    applied_internal_ua_ = slewTowardUa(
-        applied_internal_ua_, desired_internal_ua_, slew_ma_s_, dt_us);
+    applied_internal_ua_ = apply_slew
+        ? slewTowardUa(applied_internal_ua_, desired_internal_ua_, slew_ma_s_, dt_us)
+        : desired_internal_ua_;
 
     const int64_t signed_limit = static_cast<int64_t>(iq_limit_ma_);
     const int64_t absolute_limit_ua =

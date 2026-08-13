@@ -44,6 +44,30 @@ class ConfigTests(unittest.TestCase):
         ToolConfig(tf_q_s=0.5, tf_d_s=0.5).validate()
 
 
+    def test_profile_defaults_are_valid(self):
+        cfg = ToolConfig()
+        cfg.validate()
+        self.assertEqual(cfg.test_mode, "Legacy")
+        self.assertEqual(cfg.pulse_count, 3)
+        self.assertEqual(cfg.staircase_effort_step, 0.25)
+        self.assertEqual(cfg.sine_offset, 0.0)
+
+    def test_sine_must_stay_inside_normalized_effort_range(self):
+        ToolConfig(test_mode="Sine", sine_offset=0.5, sine_amplitude=0.5).validate()
+        with self.assertRaises(ValueError):
+            ToolConfig(test_mode="Sine", sine_offset=0.5, sine_amplitude=0.51).validate()
+
+    def test_pulse_count_must_be_positive_integer(self):
+        with self.assertRaises(ValueError):
+            ToolConfig(test_mode="Pulse", pulse_count=0).validate()
+        with self.assertRaises(ValueError):
+            ToolConfig(test_mode="Pulse", pulse_count=1.5).validate()
+
+    def test_staircase_step_must_be_positive(self):
+        with self.assertRaises(ValueError):
+            ToolConfig(test_mode="Staircase", staircase_effort_step=0.0).validate()
+
+
 
 if __name__ == "__main__":
     unittest.main()

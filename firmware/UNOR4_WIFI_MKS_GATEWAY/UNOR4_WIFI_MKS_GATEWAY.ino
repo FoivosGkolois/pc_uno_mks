@@ -4,6 +4,7 @@
 #include "PcBinaryProtocol.h"
 #include "StandaloneTestController.h"
 #include "MksMotorBackend.h"
+#include "CableForceSensor.h"
 
 /*
   Arduino UNO R4 WiFi gateway for the standalone PC GUI.
@@ -144,11 +145,14 @@ struct __attribute__((packed)) TelemetrySample {
   int16_t iq_ma = 0;
   int16_t id_ma = 0;
   int32_t velocity_mrad_s = 0;
+  int16_t effort_milli = 0;
+  uint16_t thread_force_raw_adc = 0;
+  int32_t thread_force_mN = 0;
   uint8_t fault = 0;
   uint16_t last_control_sequence = 0;
 };
 
-static_assert(sizeof(TelemetrySample) == 19, "Unexpected telemetry sample size");
+static_assert(sizeof(TelemetrySample) == 27, "Unexpected telemetry sample size");
 
 struct MksLinkDiagnostics {
   bool valid = false;
@@ -491,6 +495,9 @@ bool encodeTelemetryFrame() {
   encoder.putI16(sample.iq_ma);
   encoder.putI16(sample.id_ma);
   encoder.putI32(sample.velocity_mrad_s);
+  encoder.putI16(sample.effort_milli);
+  encoder.putU16(sample.thread_force_raw_adc);
+  encoder.putI32(sample.thread_force_mN);
   encoder.putU8(sample.fault);
   encoder.putU16(sample.last_control_sequence);
   if (!encoder.ok()) {
@@ -1425,6 +1432,19 @@ void handleTelemetry(const Packet& packet) {
   sample.iq_ma = iq_ma;
   sample.id_ma = id_ma;
   sample.velocity_mrad_s = velocity_mrad_s;
+  const int32_t iq_limit_ma = motor_backend.iqLimitMa();
+  int32_t effort_milli = 0;
+  if (iq_limit_ma != 0) {
+    effort_milli = static_cast<int32_t>(target_ma) * 1000L / iq_limit_ma;
+    effort_milli = constrain(effort_milli, static_cast<int32_t>(-1000),
+                             static_cast<int32_t>(1000));
+  }
+  sample.effort_milli = static_cast<int16_t>(effort_milli);
+  const cable_force_sensor::Reading force = cable_force_sensor::read();
+  sample.thread_force_raw_adc = force.raw_adc;
+  sample.thread_force_mN = force.valid
+      ? cable_force_sensor::forceToMilliNewton(force.force_N)
+      : 0;
   sample.fault = fault_raw;
   sample.last_control_sequence = last_control_sequence_received;
   if (enqueueTelemetrySample(sample)) {
@@ -1799,6 +1819,7 @@ void linkServiceStep() {
 void setup() {
   Serial.begin(kUsbBaud);
   GATEWAY_LINK_SERIAL.begin(kLinkBaud);
+  cable_force_sensor::begin();
   delay(250);
   updateSharedPcKeepalive();
   printGatewayHello();

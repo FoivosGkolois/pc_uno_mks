@@ -11,8 +11,8 @@ TELEMETRY_TYPE = 1
 LINK_DIAGNOSTICS_TYPE = 2
 TELEMETRY_BATCH_TYPE = 3
 
-_TELEMETRY = struct.Struct("<HIhhhiBH")
-_TELEMETRY_BATCH_MAX_SAMPLES = 4
+_TELEMETRY = struct.Struct("<HIhhhihHiBH")
+_TELEMETRY_BATCH_MAX_SAMPLES = 3
 _LINK_DIAGNOSTICS = struct.Struct("<IHIHHHHHIHHHHIIIIH")
 
 FAULT_NAMES = {
@@ -99,7 +99,8 @@ def encode_test_frame(frame_type: int, frame_sequence: int, payload: bytes) -> b
 
 def _telemetry_values(values: tuple[int, ...]) -> dict[str, int | str]:
     (mks_sequence, t_ms, target_iq_ma, iq_ma, id_ma, velocity_mrad_s,
-     fault_code, last_control_seq) = values
+     effort_milli, thread_force_raw_adc, thread_force_mN, fault_code,
+     last_control_seq) = values
     return {
         "seq": mks_sequence,
         "t_ms": t_ms,
@@ -107,6 +108,9 @@ def _telemetry_values(values: tuple[int, ...]) -> dict[str, int | str]:
         "iq_ma": iq_ma,
         "id_ma": id_ma,
         "velocity_mrad_s": velocity_mrad_s,
+        "effort_milli": effort_milli,
+        "thread_force_raw_adc": thread_force_raw_adc,
+        "thread_force_mN": thread_force_mN,
         "fault_code": fault_code,
         "fault": FAULT_NAMES.get(fault_code, f"UNKNOWN_{fault_code}"),
         "mks_last_control_seq": last_control_seq,

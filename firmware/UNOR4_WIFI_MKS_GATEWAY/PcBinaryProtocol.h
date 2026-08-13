@@ -24,8 +24,8 @@ constexpr size_t kMaxEncodedFrameSize =
     kMaxRawFrameSize + (kMaxRawFrameSize / 254u) + 1u;
 constexpr size_t kMaxWireFrameSize = 2u + kMaxEncodedFrameSize + 1u;
 
-constexpr uint8_t kTelemetryPayloadSize = 19;
-constexpr uint8_t kTelemetryBatchMaxSamples = 4;
+constexpr uint8_t kTelemetryPayloadSize = 27;
+constexpr uint8_t kTelemetryBatchMaxSamples = 3;
 constexpr uint8_t kTelemetryBatchPayloadSize =
     1u + kTelemetryBatchMaxSamples * kTelemetryPayloadSize;
 constexpr uint8_t kLinkDiagnosticsPayloadSize = 50;

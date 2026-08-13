@@ -31,7 +31,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = ROOT / "config" / "user_settings.json"
-LOGS_ROOT = ROOT / "logs"
+RECORDINGS_ROOT = ROOT / "recordings"
 
 BG = "#06090d"
 PANEL = "#0f151c"
@@ -79,7 +79,7 @@ class RuntimeApp(tk.Tk):
         self.rx: queue.Queue[dict[str, object]] = queue.Queue()
         self.client = SerialClient(self.rx.put)
         self.cfg = load_config(CONFIG_PATH)
-        self.logger = SessionLogger(LOGS_ROOT)
+        self.logger = SessionLogger(RECORDINGS_ROOT)
 
         self.pending_ack: dict[int, tuple[object, float, str]] = {}
         self.pending_done: dict[int, tuple[object, float, str]] = {}
@@ -110,6 +110,8 @@ class RuntimeApp(tk.Tk):
         self.iq = deque(maxlen=30000)
         self.id_current = deque(maxlen=30000)
         self.velocity = deque(maxlen=30000)
+        self.effort_cmd = deque(maxlen=30000)
+        self.thread_force = deque(maxlen=30000)
 
         self._build_style()
         self._build_ui()
@@ -352,9 +354,11 @@ class RuntimeApp(tk.Tk):
         notebook.grid(row=1, column=0, sticky="nsew")
         current_tab = ttk.Frame(notebook)
         command_tab = ttk.Frame(notebook)
+        force_tab = ttk.Frame(notebook)
         events_tab = ttk.Frame(notebook)
         notebook.add(current_tab, text="DQ current")
         notebook.add(command_tab, text="Iq target")
+        notebook.add(force_tab, text="Thread force")
         notebook.add(events_tab, text="Events")
 
         self.current_fig = Figure(figsize=(8, 5), dpi=100)
@@ -367,6 +371,12 @@ class RuntimeApp(tk.Tk):
         self.command_velocity_ax = self.command_ax.twinx()
         self.command_canvas = FigureCanvasTkAgg(self.command_fig, master=command_tab)
         self.command_canvas.get_tk_widget().pack(fill="both", expand=True)
+
+        self.force_fig = Figure(figsize=(8, 5), dpi=100)
+        self.force_ax = self.force_fig.add_subplot(111)
+        self.force_effort_ax = self.force_ax.twinx()
+        self.force_canvas = FigureCanvasTkAgg(self.force_fig, master=force_tab)
+        self.force_canvas.get_tk_widget().pack(fill="both", expand=True)
 
         self.log_text = tk.Text(events_tab, bg="#090d12", fg=TEXT,
                                 insertbackground=TEXT, relief="flat", wrap="none")
@@ -480,6 +490,8 @@ class RuntimeApp(tk.Tk):
         self.iq.clear()
         self.id_current.clear()
         self.velocity.clear()
+        self.effort_cmd.clear()
+        self.thread_force.clear()
         self.plot_t0_mks_ms = None
         self.last_sample_seq = None
         self.dropped_samples = 0
@@ -510,9 +522,7 @@ class RuntimeApp(tk.Tk):
             self.pre_sync_discarded = 0
             self._reset_live_data()
             self.client.connect(self.port_combo.get())
-            folder = self.logger.start(self.cfg.to_dict())
             self.status_var.set("CONNECTED — requesting safe state")
-            self._log_local(f"LOG_FOLDER {folder}")
             self._send("RESET_SESSION", on_ack=self._after_reset_session)
         except Exception as exc:
             self.client.disconnect()
@@ -666,8 +676,23 @@ class RuntimeApp(tk.Tk):
             if self.plot_active:
                 raise RuntimeError("A test is already active")
             self._save_current_config()
+            recording_config = self.cfg.to_dict()
+            recording_config.update({
+                "recording_kind": "characterization_trial",
+                "thread_force_pin": "A3",
+                "thread_force_adc_bits": 10,
+                "thread_force_fixed_resistor_ohm": 3300.0,
+                "knee_angle_source": "NOT_INTEGRATED",
+            })
+            folder = self.logger.start(
+                recording_config,
+                label=f"{self.cfg.test_mode.lower()}_trial",
+            )
+            self._reset_live_data()
+            self._log_local(f"TRIAL_FOLDER {folder}")
             self.standalone_test_controller.start()
         except Exception as exc:
+            self.logger.close()
             messagebox.showerror("Cannot start test", str(exc))
 
     def abort_test(self):
@@ -871,6 +896,9 @@ class RuntimeApp(tk.Tk):
                 done[0](False, values)
             if values.get("name") == "ENABLE":
                 self._set_enabled_state(False)
+            if values.get("name") == "START_TEST":
+                self.logger.event("TRIAL_REJECTED")
+                self.logger.close()
             messagebox.showerror("Command rejected",
                                  f"{values.get('name')}: {values.get('reason')}")
             return
@@ -1017,6 +1045,9 @@ class RuntimeApp(tk.Tk):
         iq = float(sample.get("iq_ma", 0)) / 1000.0
         id_current = float(sample.get("id_ma", 0)) / 1000.0
         velocity = float(sample.get("velocity_mrad_s", 0)) / 1000.0
+        effort_cmd = float(sample.get("effort_milli", 0)) / 1000.0
+        thread_force_raw_adc = int(sample.get("thread_force_raw_adc", 0))
+        thread_force_N = float(sample.get("thread_force_mN", 0)) / 1000.0
         fault = str(sample.get("fault", "NONE"))
         if fault not in {"", "NONE"}:
             self.fault = fault
@@ -1025,6 +1056,7 @@ class RuntimeApp(tk.Tk):
             self.plot_finish_pending = False
             self.status_var.set(f"FAULT: {fault} — MOTOR DISABLED")
 
+        relative_s: float | str = ""
         if self.plot_active:
             t_ms = int(sample.get("t_ms", 0))
             if self.plot_t0_mks_ms is None:
@@ -1035,16 +1067,23 @@ class RuntimeApp(tk.Tk):
             self.iq.append(iq)
             self.id_current.append(id_current)
             self.velocity.append(velocity)
+            self.effort_cmd.append(effort_cmd)
+            self.thread_force.append(thread_force_N)
 
         self.logger.sample({
             "pc_frame_seq": sample.get("pc_frame_seq", ""),
             "seq": sequence,
             "t_ms": sample.get("t_ms", ""),
+            "time_s": relative_s,
             "fault": fault,
+            "effort_cmd": effort_cmd,
             "target_iq_a": target_iq,
             "iq_a": iq,
             "id_a": id_current,
             "velocity_rad_s": velocity,
+            "thread_force_raw_adc": thread_force_raw_adc,
+            "thread_force_N": thread_force_N,
+            "mks_last_control_seq": sample.get("mks_last_control_seq", ""),
             "dropped_samples_total": self.dropped_samples,
         })
         self.logger.uno_mks({
@@ -1061,6 +1100,8 @@ class RuntimeApp(tk.Tk):
             f"Motor enabled: {self.enabled} | fault={fault}\n"
             f"Iq target / measured / Id: {target_iq:+.4f} / {iq:+.4f} / {id_current:+.4f} A\n"
             f"Encoder velocity: {velocity:+.4f} rad/s\n"
+            f"Effort command: {effort_cmd:+.3f}\n"
+            f"Thread force: {thread_force_N:.3f} N | raw ADC={thread_force_raw_adc}\n"
             f"MKS telemetry sequence: {sequence} | missing MKS samples: {self.dropped_samples}\n"
             f"PC ASCII sequence gaps: {self.pc_ascii_drops}\n"
             f"Last control sequence seen by MKS: {int(sample.get('mks_last_control_seq', 0))}\n"
@@ -1076,6 +1117,9 @@ class RuntimeApp(tk.Tk):
         self.plot_finish_deadline = 0.0
         self.status_var.set("TEST COMPLETE — TARGET ZERO")
         self._redraw()
+        if self.logger.active:
+            self.logger.event("TRIAL_RECORDING_COMPLETE")
+            self.logger.close()
 
     def _periodic(self):
         now = time.monotonic()
@@ -1172,6 +1216,30 @@ class RuntimeApp(tk.Tk):
         )
         self.command_fig.tight_layout()
         self.command_canvas.draw_idle()
+
+        self.force_ax.clear()
+        self.force_effort_ax.clear()
+        self._style_axis(self.force_fig, self.force_ax, "MKS test time [s]", "Thread force [N]")
+        self.force_effort_ax.set_ylabel("Effort command", labelpad=10)
+        self.force_effort_ax.tick_params(axis="y", colors=TEXT)
+        self.force_effort_ax.yaxis.label.set_color(TEXT)
+        for spine in self.force_effort_ax.spines.values():
+            spine.set_color(MUTED)
+        force_line = self.force_ax.plot(
+            self.t, self.thread_force, label="Thread force [N]", linewidth=1.3
+        )[0]
+        effort_line = self.force_effort_ax.plot(
+            self.t, self.effort_cmd, label="Effort command", linewidth=1.1
+        )[0]
+        self.force_effort_ax.set_ylim(-1.05, 1.05)
+        self.force_ax.margins(x=0.01)
+        self.force_ax.legend(
+            [force_line, effort_line],
+            [force_line.get_label(), effort_line.get_label()],
+            facecolor=PANEL, labelcolor=TEXT,
+        )
+        self.force_fig.tight_layout()
+        self.force_canvas.draw_idle()
 
     def close(self):
         self._safe_stop_before_disconnect()

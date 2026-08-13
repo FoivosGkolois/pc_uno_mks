@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 import csv
 import json
+import re
 import time
 
 
@@ -12,12 +13,27 @@ TELEMETRY_FIELDS = [
     "pc_frame_seq",
     "seq",
     "t_ms",
+    "time_s",
     "fault",
+    "effort_cmd",
     "target_iq_a",
     "iq_a",
     "id_a",
     "velocity_rad_s",
+    "thread_force_raw_adc",
+    "thread_force_N",
+    "mks_last_control_seq",
     "dropped_samples_total",
+]
+
+# Stable characterization export requested by the experimental workflow.
+# knee_angle_deg is intentionally reserved now and remains empty until the
+# separate IMU integration patch is validated on hardware.
+CHARACTERIZATION_FIELDS = [
+    "time_s",
+    "effort_cmd",
+    "thread_force_N",
+    "knee_angle_deg",
 ]
 
 PC_UNO_TRACE_FIELDS = [
@@ -55,29 +71,43 @@ UNO_MKS_TRACE_FIELDS = [
 ]
 
 
+def _safe_label(value: str) -> str:
+    normalized = re.sub(r"[^A-Za-z0-9_-]+", "_", value.strip())
+    return normalized.strip("_") or "trial"
+
+
 class SessionLogger:
     def __init__(self, root: Path):
         self.root = root
         self.folder: Path | None = None
         self.events_handle = None
         self.telemetry_handle = None
+        self.characterization_handle = None
         self.pc_uno_handle = None
         self.uno_mks_handle = None
         self.telemetry_writer: csv.DictWriter | None = None
+        self.characterization_writer: csv.DictWriter | None = None
         self.pc_uno_writer: csv.DictWriter | None = None
         self.uno_mks_writer: csv.DictWriter | None = None
         self._last_flush = 0.0
 
-    def start(self, config: dict[str, object]) -> Path:
+    @property
+    def active(self) -> bool:
+        return self.folder is not None
+
+    def start(self, config: dict[str, object], label: str = "trial") -> Path:
         self.close()
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        self.folder = self.root / f"{stamp}_gui_runtime_session"
+        self.folder = self.root / f"{stamp}_{_safe_label(label)}"
         self.folder.mkdir(parents=True, exist_ok=False)
         (self.folder / "config_snapshot.json").write_text(
             json.dumps(config, indent=2), encoding="utf-8"
         )
         self.events_handle = (self.folder / "events.log").open("a", encoding="utf-8")
         self.telemetry_handle = (self.folder / "telemetry.csv").open(
+            "w", newline="", encoding="utf-8"
+        )
+        self.characterization_handle = (self.folder / "characterization.csv").open(
             "w", newline="", encoding="utf-8"
         )
         self.pc_uno_handle = (self.folder / "pc_uno_trace.csv").open(
@@ -89,13 +119,23 @@ class SessionLogger:
         self.telemetry_writer = csv.DictWriter(
             self.telemetry_handle, fieldnames=TELEMETRY_FIELDS, extrasaction="ignore"
         )
+        self.characterization_writer = csv.DictWriter(
+            self.characterization_handle,
+            fieldnames=CHARACTERIZATION_FIELDS,
+            extrasaction="ignore",
+        )
         self.pc_uno_writer = csv.DictWriter(
             self.pc_uno_handle, fieldnames=PC_UNO_TRACE_FIELDS, extrasaction="ignore"
         )
         self.uno_mks_writer = csv.DictWriter(
             self.uno_mks_handle, fieldnames=UNO_MKS_TRACE_FIELDS, extrasaction="ignore"
         )
-        for writer in (self.telemetry_writer, self.pc_uno_writer, self.uno_mks_writer):
+        for writer in (
+            self.telemetry_writer,
+            self.characterization_writer,
+            self.pc_uno_writer,
+            self.uno_mks_writer,
+        ):
             writer.writeheader()
         self._flush_all()
         self._last_flush = time.monotonic()
@@ -113,6 +153,8 @@ class SessionLogger:
 
     def sample(self, row: dict[str, object]) -> None:
         self._write(self.telemetry_writer, TELEMETRY_FIELDS, row)
+        if row.get("time_s", "") != "":
+            self._write(self.characterization_writer, CHARACTERIZATION_FIELDS, row)
 
     def pc_uno(self, row: dict[str, object]) -> None:
         self._write(self.pc_uno_writer, PC_UNO_TRACE_FIELDS, row)
@@ -139,6 +181,7 @@ class SessionLogger:
     def _flush_all(self) -> None:
         for handle in (
             self.telemetry_handle,
+            self.characterization_handle,
             self.pc_uno_handle,
             self.uno_mks_handle,
         ):
@@ -149,6 +192,7 @@ class SessionLogger:
         for handle in (
             self.events_handle,
             self.telemetry_handle,
+            self.characterization_handle,
             self.pc_uno_handle,
             self.uno_mks_handle,
         ):
@@ -158,11 +202,14 @@ class SessionLogger:
                     handle.close()
                 except Exception:
                     pass
+        self.folder = None
         self.events_handle = None
         self.telemetry_handle = None
+        self.characterization_handle = None
         self.pc_uno_handle = None
         self.uno_mks_handle = None
         self.telemetry_writer = None
+        self.characterization_writer = None
         self.pc_uno_writer = None
         self.uno_mks_writer = None
         self._last_flush = 0.0

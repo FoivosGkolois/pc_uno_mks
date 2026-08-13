@@ -6,16 +6,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pc.session_logger import SessionLogger, TELEMETRY_FIELDS
+from pc.session_logger import CHARACTERIZATION_FIELDS, SessionLogger, TELEMETRY_FIELDS
 
 
 class LoggerTests(unittest.TestCase):
     def test_session_outputs_are_reproducible(self):
         with tempfile.TemporaryDirectory() as temp:
             logger = SessionLogger(Path(temp))
-            folder = logger.start({"firmware": "test", "effort": 0.0})
+            folder = logger.start({"firmware": "test", "effort": 0.0}, label="pulse_trial")
             logger.event("CONNECTED")
-            logger.sample({"seq": 1, "iq_a": 0.0})
+            logger.sample({"seq": 1, "time_s": 0.0, "effort_cmd": 0.5, "iq_a": 0.0, "thread_force_N": 4.2})
             logger.pc_uno({"direction": "PC_TO_UNO", "record_type": "COMMAND", "status": "WRITE_OK"})
             logger.uno_mks({"direction": "MKS_TO_UNO_TO_PC", "record_type": "TELEMETRY", "sequence": 1})
             logger.close()
@@ -28,6 +28,12 @@ class LoggerTests(unittest.TestCase):
             self.assertEqual(rows[0]["seq"], "1")
             self.assertEqual(list(rows[0].keys()), TELEMETRY_FIELDS)
             self.assertNotIn("effort_requested", TELEMETRY_FIELDS)
+            with (folder / "characterization.csv").open(newline="", encoding="utf-8") as handle:
+                characterization_rows = list(csv.DictReader(handle))
+            self.assertEqual(list(characterization_rows[0].keys()), CHARACTERIZATION_FIELDS)
+            self.assertEqual(characterization_rows[0]["effort_cmd"], "0.5")
+            self.assertEqual(characterization_rows[0]["thread_force_N"], "4.2")
+            self.assertEqual(characterization_rows[0]["knee_angle_deg"], "")
             self.assertTrue((folder / "pc_uno_trace.csv").exists())
             self.assertTrue((folder / "uno_mks_trace.csv").exists())
             with (folder / "pc_uno_trace.csv").open(newline="", encoding="utf-8") as handle:

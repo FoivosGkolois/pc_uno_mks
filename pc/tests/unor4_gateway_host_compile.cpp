@@ -34,6 +34,17 @@ void delay(unsigned long value) { fake_time += static_cast<uint32_t>(value); }
 void noInterrupts() {}
 void interrupts() {}
 
+#ifndef A3
+#define A3 17
+#endif
+#ifndef INPUT
+#define INPUT 0
+#endif
+static int fake_force_adc = 100;
+void analogReadResolution(int) {}
+void pinMode(int, int) {}
+int analogRead(int) { return fake_force_adc; }
+
 template <typename T>
 T constrain(T value, T low, T high) {
   return value < low ? low : (value > high ? high : value);
@@ -98,7 +109,19 @@ const auto& control_bytes = Serial1.bytes;
   clearUsbTelemetryQueue();
   usb_tx_state = UsbTxState{};
   test_stream_active = true;
-  assert(enqueueTelemetrySample(TelemetrySample{1, 100, 10, 9, 0, 250, 0, 1}));
+  TelemetrySample telemetry_sample;
+  telemetry_sample.mks_sequence = 1;
+  telemetry_sample.timestamp_ms = 100;
+  telemetry_sample.target_ma = 10;
+  telemetry_sample.iq_ma = 9;
+  telemetry_sample.id_ma = 0;
+  telemetry_sample.velocity_mrad_s = 250;
+  telemetry_sample.effort_milli = 100;
+  telemetry_sample.thread_force_raw_adc = 100;
+  telemetry_sample.thread_force_mN = 1234;
+  telemetry_sample.fault = 0;
+  telemetry_sample.last_control_sequence = 1;
+  assert(enqueueTelemetrySample(telemetry_sample));
   assert(enqueueUsb("DONE,id=10,name=INIT_FOC,result=PASS", true));
   assert(usb_ascii_frames_dropped == 0);
   assert(usb_critical_drops == 0);
@@ -131,5 +154,11 @@ Serial1.clear();
   const uint32_t emitted = control_frames_sent - frames_before;
   assert(emitted >= 100 && emitted <= 102);
   assert(max_control_gap_us <= 10000U);
+
+  float force_N = 0.0f;
+  assert(cable_force_sensor::estimateForceN(0, force_N));
+  assert(force_N == 0.0f);
+  assert(cable_force_sensor::estimateForceN(1023, force_N));
+  assert(force_N > 98.0f && force_N < 99.0f);
   return 0;
 }

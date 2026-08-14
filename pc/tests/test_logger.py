@@ -15,7 +15,11 @@ class LoggerTests(unittest.TestCase):
             logger = SessionLogger(Path(temp))
             folder = logger.start({"firmware": "test", "effort": 0.0}, label="pulse_trial")
             logger.event("CONNECTED")
-            logger.sample({"seq": 1, "time_s": 0.0, "effort_cmd": 0.5, "iq_a": 0.0, "thread_force_N": 4.2})
+            logger.sample({
+                "seq": 1, "time_s": 0.0, "effort_cmd": 0.5, "iq_a": 0.0,
+                "thread_force_N": 4.2, "knee_angle_deg": 42.5,
+                "knee_angle_valid": 1, "thigh_ax_raw": 100, "shank_ax_raw": 200,
+            })
             logger.pc_uno({"direction": "PC_TO_UNO", "record_type": "COMMAND", "status": "WRITE_OK"})
             logger.uno_mks({"direction": "MKS_TO_UNO_TO_PC", "record_type": "TELEMETRY", "sequence": 1})
             logger.close()
@@ -33,7 +37,10 @@ class LoggerTests(unittest.TestCase):
             self.assertEqual(list(characterization_rows[0].keys()), CHARACTERIZATION_FIELDS)
             self.assertEqual(characterization_rows[0]["effort_cmd"], "0.5")
             self.assertEqual(characterization_rows[0]["thread_force_N"], "4.2")
-            self.assertEqual(characterization_rows[0]["knee_angle_deg"], "")
+            self.assertEqual(characterization_rows[0]["knee_angle_deg"], "42.5")
+            self.assertIn("thigh_ax_raw", TELEMETRY_FIELDS)
+            self.assertIn("shank_ax_raw", TELEMETRY_FIELDS)
+            self.assertIn("knee_angle_valid", TELEMETRY_FIELDS)
             self.assertTrue((folder / "pc_uno_trace.csv").exists())
             self.assertTrue((folder / "uno_mks_trace.csv").exists())
             with (folder / "pc_uno_trace.csv").open(newline="", encoding="utf-8") as handle:

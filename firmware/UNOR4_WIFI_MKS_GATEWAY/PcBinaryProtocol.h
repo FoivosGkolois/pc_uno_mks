@@ -24,10 +24,12 @@ constexpr size_t kMaxEncodedFrameSize =
     kMaxRawFrameSize + (kMaxRawFrameSize / 254u) + 1u;
 constexpr size_t kMaxWireFrameSize = 2u + kMaxEncodedFrameSize + 1u;
 
-constexpr uint8_t kTelemetryPayloadSize = 27;
-constexpr uint8_t kTelemetryBatchMaxSamples = 3;
+constexpr uint8_t kTelemetryPayloadSize = 60;
+constexpr uint8_t kTelemetryBatchMaxSamples = 1;
 constexpr uint8_t kTelemetryBatchPayloadSize =
     1u + kTelemetryBatchMaxSamples * kTelemetryPayloadSize;
+static_assert(kTelemetryBatchPayloadSize <= kMaxPayloadSize,
+              "Telemetry batch must fit the PC binary payload bound");
 constexpr uint8_t kLinkDiagnosticsPayloadSize = 50;
 
 enum class FrameType : uint8_t {

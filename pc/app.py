@@ -41,6 +41,9 @@ TEXT = "#f1f5f9"
 MUTED = "#98a7b6"
 BORDER = "#364555"
 
+IMU_ACCEL_G_PER_LSB = 0.000061
+IMU_GYRO_DPS_PER_LSB = 0.00875
+
 
 class ScrollableFrame(ttk.Frame):
     def __init__(self, parent):
@@ -112,6 +115,7 @@ class RuntimeApp(tk.Tk):
         self.velocity = deque(maxlen=30000)
         self.effort_cmd = deque(maxlen=30000)
         self.thread_force = deque(maxlen=30000)
+        self.knee_angle = deque(maxlen=30000)
 
         self._build_style()
         self._build_ui()
@@ -355,10 +359,12 @@ class RuntimeApp(tk.Tk):
         current_tab = ttk.Frame(notebook)
         command_tab = ttk.Frame(notebook)
         force_tab = ttk.Frame(notebook)
+        knee_tab = ttk.Frame(notebook)
         events_tab = ttk.Frame(notebook)
         notebook.add(current_tab, text="DQ current")
         notebook.add(command_tab, text="Iq target")
         notebook.add(force_tab, text="Thread force")
+        notebook.add(knee_tab, text="Knee angle")
         notebook.add(events_tab, text="Events")
 
         self.current_fig = Figure(figsize=(8, 5), dpi=100)
@@ -377,6 +383,14 @@ class RuntimeApp(tk.Tk):
         self.force_effort_ax = self.force_ax.twinx()
         self.force_canvas = FigureCanvasTkAgg(self.force_fig, master=force_tab)
         self.force_canvas.get_tk_widget().pack(fill="both", expand=True)
+
+        self.knee_fig = Figure(figsize=(8, 5), dpi=100)
+        self.knee_ax = self.knee_fig.add_subplot(111)
+        self.knee_canvas = FigureCanvasTkAgg(self.knee_fig, master=knee_tab)
+        self.knee_canvas.get_tk_widget().pack(fill="both", expand=True)
+        self._style_axis(self.knee_fig, self.knee_ax, "MKS test time [s]", "Knee angle [deg]")
+        self.knee_fig.tight_layout()
+        self.knee_canvas.draw_idle()
 
         self.log_text = tk.Text(events_tab, bg="#090d12", fg=TEXT,
                                 insertbackground=TEXT, relief="flat", wrap="none")
@@ -492,6 +506,7 @@ class RuntimeApp(tk.Tk):
         self.velocity.clear()
         self.effort_cmd.clear()
         self.thread_force.clear()
+        self.knee_angle.clear()
         self.plot_t0_mks_ms = None
         self.last_sample_seq = None
         self.dropped_samples = 0
@@ -682,7 +697,16 @@ class RuntimeApp(tk.Tk):
                 "thread_force_pin": "A3",
                 "thread_force_adc_bits": 10,
                 "thread_force_fixed_resistor_ohm": 3300.0,
-                "knee_angle_source": "NOT_INTEGRATED",
+                "knee_angle_source": "2x_LSM6DSOX_Wire1_Qwiic",
+                "thigh_imu_i2c_address": "0x6A",
+                "shank_imu_i2c_address": "0x6B",
+                "imu_odr_hz": 104,
+                "imu_accel_range_g": 2,
+                "imu_gyro_range_dps": 250,
+                "knee_angle_rotation_axis": "X",
+                "knee_angle_straight_leg_offset_deg": 0.0,
+                "knee_angle_filter_alpha_stable": 0.90,
+                "knee_angle_filter_alpha_dynamic": 0.975,
             })
             folder = self.logger.start(
                 recording_config,
@@ -1048,6 +1072,31 @@ class RuntimeApp(tk.Tk):
         effort_cmd = float(sample.get("effort_milli", 0)) / 1000.0
         thread_force_raw_adc = int(sample.get("thread_force_raw_adc", 0))
         thread_force_N = float(sample.get("thread_force_mN", 0)) / 1000.0
+
+        imu_status = int(sample.get("imu_status", 0))
+        thigh_imu_configured = int(sample.get("thigh_imu_configured", 0))
+        thigh_imu_ok = int(sample.get("thigh_imu_ok", 0))
+        shank_imu_configured = int(sample.get("shank_imu_configured", 0))
+        shank_imu_ok = int(sample.get("shank_imu_ok", 0))
+        knee_angle_valid = int(sample.get("knee_angle_valid", 0))
+        knee_angle_deg = (
+            float(sample.get("knee_angle_mdeg", 0)) / 1000.0
+            if knee_angle_valid else None
+        )
+        knee_speed_deg_s = (
+            float(sample.get("knee_speed_mdeg_s", 0)) / 1000.0
+            if knee_angle_valid else None
+        )
+
+        imu_raw = {
+            key: int(sample.get(key, 0))
+            for key in (
+                "thigh_gx_raw", "thigh_gy_raw", "thigh_gz_raw",
+                "thigh_ax_raw", "thigh_ay_raw", "thigh_az_raw",
+                "shank_gx_raw", "shank_gy_raw", "shank_gz_raw",
+                "shank_ax_raw", "shank_ay_raw", "shank_az_raw",
+            )
+        }
         fault = str(sample.get("fault", "NONE"))
         if fault not in {"", "NONE"}:
             self.fault = fault
@@ -1069,6 +1118,9 @@ class RuntimeApp(tk.Tk):
             self.velocity.append(velocity)
             self.effort_cmd.append(effort_cmd)
             self.thread_force.append(thread_force_N)
+            self.knee_angle.append(
+                knee_angle_deg if knee_angle_deg is not None else float("nan")
+            )
 
         self.logger.sample({
             "pc_frame_seq": sample.get("pc_frame_seq", ""),
@@ -1083,6 +1135,27 @@ class RuntimeApp(tk.Tk):
             "velocity_rad_s": velocity,
             "thread_force_raw_adc": thread_force_raw_adc,
             "thread_force_N": thread_force_N,
+            "imu_status": imu_status,
+            "thigh_imu_configured": thigh_imu_configured,
+            "thigh_imu_ok": thigh_imu_ok,
+            "shank_imu_configured": shank_imu_configured,
+            "shank_imu_ok": shank_imu_ok,
+            "knee_angle_valid": knee_angle_valid,
+            "knee_angle_deg": "" if knee_angle_deg is None else knee_angle_deg,
+            "knee_speed_deg_s": "" if knee_speed_deg_s is None else knee_speed_deg_s,
+            **imu_raw,
+            "thigh_gx_dps": imu_raw["thigh_gx_raw"] * IMU_GYRO_DPS_PER_LSB if thigh_imu_ok else "",
+            "thigh_gy_dps": imu_raw["thigh_gy_raw"] * IMU_GYRO_DPS_PER_LSB if thigh_imu_ok else "",
+            "thigh_gz_dps": imu_raw["thigh_gz_raw"] * IMU_GYRO_DPS_PER_LSB if thigh_imu_ok else "",
+            "thigh_ax_g": imu_raw["thigh_ax_raw"] * IMU_ACCEL_G_PER_LSB if thigh_imu_ok else "",
+            "thigh_ay_g": imu_raw["thigh_ay_raw"] * IMU_ACCEL_G_PER_LSB if thigh_imu_ok else "",
+            "thigh_az_g": imu_raw["thigh_az_raw"] * IMU_ACCEL_G_PER_LSB if thigh_imu_ok else "",
+            "shank_gx_dps": imu_raw["shank_gx_raw"] * IMU_GYRO_DPS_PER_LSB if shank_imu_ok else "",
+            "shank_gy_dps": imu_raw["shank_gy_raw"] * IMU_GYRO_DPS_PER_LSB if shank_imu_ok else "",
+            "shank_gz_dps": imu_raw["shank_gz_raw"] * IMU_GYRO_DPS_PER_LSB if shank_imu_ok else "",
+            "shank_ax_g": imu_raw["shank_ax_raw"] * IMU_ACCEL_G_PER_LSB if shank_imu_ok else "",
+            "shank_ay_g": imu_raw["shank_ay_raw"] * IMU_ACCEL_G_PER_LSB if shank_imu_ok else "",
+            "shank_az_g": imu_raw["shank_az_raw"] * IMU_ACCEL_G_PER_LSB if shank_imu_ok else "",
             "mks_last_control_seq": sample.get("mks_last_control_seq", ""),
             "dropped_samples_total": self.dropped_samples,
         })
@@ -1102,6 +1175,9 @@ class RuntimeApp(tk.Tk):
             f"Encoder velocity: {velocity:+.4f} rad/s\n"
             f"Effort command: {effort_cmd:+.3f}\n"
             f"Thread force: {thread_force_N:.3f} N | raw ADC={thread_force_raw_adc}\n"
+            f"Knee angle: {knee_angle_deg if knee_angle_deg is not None else 'INVALID'}"
+            f" deg | IMU thigh={thigh_imu_ok}/{thigh_imu_configured} "
+            f"shank={shank_imu_ok}/{shank_imu_configured}\n"
             f"MKS telemetry sequence: {sequence} | missing MKS samples: {self.dropped_samples}\n"
             f"PC ASCII sequence gaps: {self.pc_ascii_drops}\n"
             f"Last control sequence seen by MKS: {int(sample.get('mks_last_control_seq', 0))}\n"
@@ -1240,6 +1316,14 @@ class RuntimeApp(tk.Tk):
         )
         self.force_fig.tight_layout()
         self.force_canvas.draw_idle()
+
+        self.knee_ax.clear()
+        self._style_axis(self.knee_fig, self.knee_ax, "MKS test time [s]", "Knee angle [deg]")
+        self.knee_ax.plot(self.t, self.knee_angle, label="Knee angle [deg]", linewidth=1.3)
+        self.knee_ax.margins(x=0.01)
+        self.knee_ax.legend(facecolor=PANEL, labelcolor=TEXT)
+        self.knee_fig.tight_layout()
+        self.knee_canvas.draw_idle()
 
     def close(self):
         self._safe_stop_before_disconnect()

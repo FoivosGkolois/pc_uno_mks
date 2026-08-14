@@ -22,13 +22,46 @@ TELEMETRY_FIELDS = [
     "velocity_rad_s",
     "thread_force_raw_adc",
     "thread_force_N",
+    "imu_status",
+    "thigh_imu_configured",
+    "thigh_imu_ok",
+    "shank_imu_configured",
+    "shank_imu_ok",
+    "knee_angle_valid",
+    "knee_angle_deg",
+    "knee_speed_deg_s",
+    "thigh_gx_raw",
+    "thigh_gy_raw",
+    "thigh_gz_raw",
+    "thigh_ax_raw",
+    "thigh_ay_raw",
+    "thigh_az_raw",
+    "thigh_gx_dps",
+    "thigh_gy_dps",
+    "thigh_gz_dps",
+    "thigh_ax_g",
+    "thigh_ay_g",
+    "thigh_az_g",
+    "shank_gx_raw",
+    "shank_gy_raw",
+    "shank_gz_raw",
+    "shank_ax_raw",
+    "shank_ay_raw",
+    "shank_az_raw",
+    "shank_gx_dps",
+    "shank_gy_dps",
+    "shank_gz_dps",
+    "shank_ax_g",
+    "shank_ay_g",
+    "shank_az_g",
     "mks_last_control_seq",
     "dropped_samples_total",
 ]
 
+
 # Stable characterization export requested by the experimental workflow.
-# knee_angle_deg is intentionally reserved now and remains empty until the
-# separate IMU integration patch is validated on hardware.
+# This remains intentionally small even though telemetry.csv keeps the full
+# raw/debug sensor record.
 CHARACTERIZATION_FIELDS = [
     "time_s",
     "effort_cmd",

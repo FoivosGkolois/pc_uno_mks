@@ -11,7 +11,8 @@ TELEMETRY_TYPE = 1
 LINK_DIAGNOSTICS_TYPE = 2
 TELEMETRY_BATCH_TYPE = 3
 
-_TELEMETRY = struct.Struct("<HIhhhihHiBH")
+_TELEMETRY_V1 = struct.Struct("<HIhhhihHiBH")
+_TELEMETRY = struct.Struct("<HIhhhihHiBHB12hii")
 _TELEMETRY_BATCH_MAX_SAMPLES = 3
 _LINK_DIAGNOSTICS = struct.Struct("<IHIHHHHHIHHHHIIIIH")
 
@@ -97,7 +98,7 @@ def encode_test_frame(frame_type: int, frame_sequence: int, payload: bytes) -> b
 
 
 
-def _telemetry_values(values: tuple[int, ...]) -> dict[str, int | str]:
+def _telemetry_values_v1(values: tuple[int, ...]) -> dict[str, int | str]:
     (mks_sequence, t_ms, target_iq_ma, iq_ma, id_ma, velocity_mrad_s,
      effort_milli, thread_force_raw_adc, thread_force_mN, fault_code,
      last_control_seq) = values
@@ -114,7 +115,59 @@ def _telemetry_values(values: tuple[int, ...]) -> dict[str, int | str]:
         "fault_code": fault_code,
         "fault": FAULT_NAMES.get(fault_code, f"UNKNOWN_{fault_code}"),
         "mks_last_control_seq": last_control_seq,
+        "imu_status": 0,
+        "knee_angle_mdeg": 0,
+        "knee_speed_mdeg_s": 0,
     }
+
+
+def _telemetry_values(values: tuple[int, ...]) -> dict[str, int | str]:
+    (mks_sequence, t_ms, target_iq_ma, iq_ma, id_ma, velocity_mrad_s,
+     effort_milli, thread_force_raw_adc, thread_force_mN, fault_code,
+     last_control_seq, imu_status,
+     thigh_gx_raw, thigh_gy_raw, thigh_gz_raw,
+     thigh_ax_raw, thigh_ay_raw, thigh_az_raw,
+     shank_gx_raw, shank_gy_raw, shank_gz_raw,
+     shank_ax_raw, shank_ay_raw, shank_az_raw,
+     knee_angle_mdeg, knee_speed_mdeg_s) = values
+    result = {
+        "seq": mks_sequence,
+        "t_ms": t_ms,
+        "target_iq_ma": target_iq_ma,
+        "iq_ma": iq_ma,
+        "id_ma": id_ma,
+        "velocity_mrad_s": velocity_mrad_s,
+        "effort_milli": effort_milli,
+        "thread_force_raw_adc": thread_force_raw_adc,
+        "thread_force_mN": thread_force_mN,
+        "fault_code": fault_code,
+        "fault": FAULT_NAMES.get(fault_code, f"UNKNOWN_{fault_code}"),
+        "mks_last_control_seq": last_control_seq,
+        "imu_status": imu_status,
+        "thigh_gx_raw": thigh_gx_raw,
+        "thigh_gy_raw": thigh_gy_raw,
+        "thigh_gz_raw": thigh_gz_raw,
+        "thigh_ax_raw": thigh_ax_raw,
+        "thigh_ay_raw": thigh_ay_raw,
+        "thigh_az_raw": thigh_az_raw,
+        "shank_gx_raw": shank_gx_raw,
+        "shank_gy_raw": shank_gy_raw,
+        "shank_gz_raw": shank_gz_raw,
+        "shank_ax_raw": shank_ax_raw,
+        "shank_ay_raw": shank_ay_raw,
+        "shank_az_raw": shank_az_raw,
+        "knee_angle_mdeg": knee_angle_mdeg,
+        "knee_speed_mdeg_s": knee_speed_mdeg_s,
+    }
+    result.update({
+        "thigh_imu_configured": 1 if imu_status & 0x01 else 0,
+        "thigh_imu_ok": 1 if imu_status & 0x02 else 0,
+        "shank_imu_configured": 1 if imu_status & 0x04 else 0,
+        "shank_imu_ok": 1 if imu_status & 0x08 else 0,
+        "knee_angle_valid": 1 if imu_status & 0x10 else 0,
+    })
+    return result
+
 
 def decode_binary_frame(encoded: bytes) -> BinaryFrame:
     raw = cobs_decode(encoded)
@@ -133,28 +186,38 @@ def decode_binary_frame(encoded: bytes) -> BinaryFrame:
     payload = raw[5:-2]
 
     if frame_type == TELEMETRY_TYPE:
-        if len(payload) != _TELEMETRY.size:
+        if len(payload) == _TELEMETRY.size:
+            values = _telemetry_values(_TELEMETRY.unpack(payload))
+        elif len(payload) == _TELEMETRY_V1.size:
+            # Backward-compatible replay of pre-IMU characterization recordings.
+            values = _telemetry_values_v1(_TELEMETRY_V1.unpack(payload))
+        else:
             raise ValueError("telemetry payload size mismatch")
         return BinaryFrame(
             frame_type="TELEMETRY",
             frame_sequence=frame_sequence,
-            values=_telemetry_values(_TELEMETRY.unpack(payload)),
+            values=values,
         )
 
     if frame_type == TELEMETRY_BATCH_TYPE:
         if not payload:
             raise ValueError("telemetry batch payload is empty")
         sample_count = payload[0]
-        expected_size = 1 + sample_count * _TELEMETRY.size
         if sample_count < 1 or sample_count > _TELEMETRY_BATCH_MAX_SAMPLES:
             raise ValueError("telemetry batch sample count invalid")
-        if len(payload) != expected_size:
+        if len(payload) == 1 + sample_count * _TELEMETRY.size:
+            sample_struct = _TELEMETRY
+            value_decoder = _telemetry_values
+        elif len(payload) == 1 + sample_count * _TELEMETRY_V1.size:
+            sample_struct = _TELEMETRY_V1
+            value_decoder = _telemetry_values_v1
+        else:
             raise ValueError("telemetry batch payload size mismatch")
         samples = []
         offset = 1
         for _ in range(sample_count):
-            samples.append(_telemetry_values(_TELEMETRY.unpack_from(payload, offset)))
-            offset += _TELEMETRY.size
+            samples.append(value_decoder(sample_struct.unpack_from(payload, offset)))
+            offset += sample_struct.size
         return BinaryFrame(
             frame_type="TELEMETRY_BATCH",
             frame_sequence=frame_sequence,

@@ -5,6 +5,7 @@
 #include "StandaloneTestController.h"
 #include "MksMotorBackend.h"
 #include "CableForceSensor.h"
+#include "KneeImuSensor.h"
 
 /*
   Arduino UNO R4 WiFi gateway for the standalone PC GUI.
@@ -150,9 +151,24 @@ struct __attribute__((packed)) TelemetrySample {
   int32_t thread_force_mN = 0;
   uint8_t fault = 0;
   uint16_t last_control_sequence = 0;
+  uint8_t imu_status = 0;
+  int16_t thigh_gx_raw = 0;
+  int16_t thigh_gy_raw = 0;
+  int16_t thigh_gz_raw = 0;
+  int16_t thigh_ax_raw = 0;
+  int16_t thigh_ay_raw = 0;
+  int16_t thigh_az_raw = 0;
+  int16_t shank_gx_raw = 0;
+  int16_t shank_gy_raw = 0;
+  int16_t shank_gz_raw = 0;
+  int16_t shank_ax_raw = 0;
+  int16_t shank_ay_raw = 0;
+  int16_t shank_az_raw = 0;
+  int32_t knee_angle_mdeg = 0;
+  int32_t knee_speed_mdeg_s = 0;
 };
 
-static_assert(sizeof(TelemetrySample) == 27, "Unexpected telemetry sample size");
+static_assert(sizeof(TelemetrySample) == 60, "Unexpected telemetry sample size");
 
 struct MksLinkDiagnostics {
   bool valid = false;
@@ -500,6 +516,21 @@ bool encodeTelemetryFrame() {
   encoder.putI32(sample.thread_force_mN);
   encoder.putU8(sample.fault);
   encoder.putU16(sample.last_control_sequence);
+  encoder.putU8(sample.imu_status);
+  encoder.putI16(sample.thigh_gx_raw);
+  encoder.putI16(sample.thigh_gy_raw);
+  encoder.putI16(sample.thigh_gz_raw);
+  encoder.putI16(sample.thigh_ax_raw);
+  encoder.putI16(sample.thigh_ay_raw);
+  encoder.putI16(sample.thigh_az_raw);
+  encoder.putI16(sample.shank_gx_raw);
+  encoder.putI16(sample.shank_gy_raw);
+  encoder.putI16(sample.shank_gz_raw);
+  encoder.putI16(sample.shank_ax_raw);
+  encoder.putI16(sample.shank_ay_raw);
+  encoder.putI16(sample.shank_az_raw);
+  encoder.putI32(sample.knee_angle_mdeg);
+  encoder.putI32(sample.knee_speed_mdeg_s);
   if (!encoder.ok()) {
     ++usb_ascii_frames_dropped;
     return false;
@@ -707,7 +738,8 @@ void printGatewayStatus() {
   snprintf(line, sizeof(line),
            "GATEWAY_STATUS,state=%s,mks_state=%s,initialized=%d,motor_enabled=%d,"
            "fault=%s,test_active=%d,test_phase=%s,iq_applied_internal_ma=%ld,"
-           "pc_age_ms=%lu,pending=%d,init_started=%d",
+           "pc_age_ms=%lu,pending=%d,init_started=%d,imu_thigh_configured=%d,"
+           "imu_shank_configured=%d",
            gatewayModeName(gateway_mode), stateName(mks_state),
            mks_initialized ? 1 : 0, mks_enabled ? 1 : 0, faultName(mks_fault),
            standalone_test_controller.active() ? 1 : 0,
@@ -715,7 +747,9 @@ void printGatewayStatus() {
            static_cast<long>(applied_ma),
            static_cast<unsigned long>(modeSendsControl(gateway_mode)
                ? millis() - keepalive_ms : 0),
-           pending.active ? 1 : 0, pending.init_started ? 1 : 0);
+           pending.active ? 1 : 0, pending.init_started ? 1 : 0,
+           knee_imu_sensor::thighConfigured() ? 1 : 0,
+           knee_imu_sensor::shankConfigured() ? 1 : 0);
   enqueueUsb(line, true);
 }
 
@@ -1445,6 +1479,30 @@ void handleTelemetry(const Packet& packet) {
   sample.thread_force_mN = force.valid
       ? cable_force_sensor::forceToMilliNewton(force.force_N)
       : 0;
+
+  // IMUs are monitoring-only. Read them only while a characterization stream
+  // is active so I2C work cannot load ordinary enabled/idle motor operation.
+  if (test_stream_active) {
+    const knee_imu_sensor::Sample imu = knee_imu_sensor::read(micros());
+    sample.imu_status = imu.status;
+    sample.thigh_gx_raw = imu.thigh.gx_raw;
+    sample.thigh_gy_raw = imu.thigh.gy_raw;
+    sample.thigh_gz_raw = imu.thigh.gz_raw;
+    sample.thigh_ax_raw = imu.thigh.ax_raw;
+    sample.thigh_ay_raw = imu.thigh.ay_raw;
+    sample.thigh_az_raw = imu.thigh.az_raw;
+    sample.shank_gx_raw = imu.shank.gx_raw;
+    sample.shank_gy_raw = imu.shank.gy_raw;
+    sample.shank_gz_raw = imu.shank.gz_raw;
+    sample.shank_ax_raw = imu.shank.ax_raw;
+    sample.shank_ay_raw = imu.shank.ay_raw;
+    sample.shank_az_raw = imu.shank.az_raw;
+    if ((imu.status & knee_imu_sensor::kStatusKneeAngleValid) != 0) {
+      sample.knee_angle_mdeg = knee_imu_sensor::milliDegrees(imu.knee_angle_deg);
+      sample.knee_speed_mdeg_s = knee_imu_sensor::milliDegrees(imu.knee_speed_deg_s);
+    }
+  }
+
   sample.fault = fault_raw;
   sample.last_control_sequence = last_control_sequence_received;
   if (enqueueTelemetrySample(sample)) {
@@ -1820,6 +1878,7 @@ void setup() {
   Serial.begin(kUsbBaud);
   GATEWAY_LINK_SERIAL.begin(kLinkBaud);
   cable_force_sensor::begin();
+  knee_imu_sensor::begin();
   delay(250);
   updateSharedPcKeepalive();
   printGatewayHello();
@@ -1832,4 +1891,8 @@ void loop() {
   pollUsb();
   linkServiceStep();
   serviceUsbOutput();
+
+  // Missing IMUs are retried only with the gateway safely idle. No Wire1
+  // recovery/reconfiguration work is allowed while the motor is enabled.
+  knee_imu_sensor::service(gateway_mode == GatewayMode::SAFE_IDLE);
 }

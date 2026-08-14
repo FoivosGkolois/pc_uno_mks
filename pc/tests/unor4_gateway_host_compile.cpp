@@ -6,6 +6,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include "Wire.h"
 
 class MockSerialPort {
  public:
@@ -26,6 +27,7 @@ class MockSerialPort {
 
 MockSerialPort Serial;
 MockSerialPort Serial1;
+TwoWire Wire1;
 
 static uint32_t fake_time = 0;
 uint32_t millis() { return fake_time; }
@@ -54,6 +56,23 @@ T constrain(T value, T low, T high) {
 
 int main() {
   static_assert(binary_link::kMaxWireFrameSize <= 64, "frame too large");
+
+  knee_imu_sensor::begin();
+  assert(knee_imu_sensor::thighConfigured());
+  assert(knee_imu_sensor::shankConfigured());
+  knee_imu_sensor::detail::resetAngleProcessor();
+  knee_imu_sensor::ImuMeasurement thigh;
+  knee_imu_sensor::ImuMeasurement shank;
+  thigh.ok = true;
+  shank.ok = true;
+  thigh.az_g = 1.0f;
+  shank.ay_g = -0.5f;
+  shank.az_g = 0.8660254f;
+  float synthetic_angle = 0.0f;
+  float synthetic_speed = 0.0f;
+  assert(knee_imu_sensor::detail::estimateKneeAngle(
+      thigh, shank, 10000, synthetic_angle, synthetic_speed));
+  assert(synthetic_angle > 29.9f && synthetic_angle < 30.1f);
   UsbCommand command;
   command.voltage_limit_mv = 24000;
   command.alignment_voltage_mv = 3000;
@@ -119,6 +138,15 @@ const auto& control_bytes = Serial1.bytes;
   telemetry_sample.effort_milli = 100;
   telemetry_sample.thread_force_raw_adc = 100;
   telemetry_sample.thread_force_mN = 1234;
+  telemetry_sample.imu_status = knee_imu_sensor::kStatusThighConfigured |
+                                knee_imu_sensor::kStatusThighReadOk |
+                                knee_imu_sensor::kStatusShankConfigured |
+                                knee_imu_sensor::kStatusShankReadOk |
+                                knee_imu_sensor::kStatusKneeAngleValid;
+  telemetry_sample.thigh_ax_raw = 100;
+  telemetry_sample.shank_ax_raw = 200;
+  telemetry_sample.knee_angle_mdeg = 12345;
+  telemetry_sample.knee_speed_mdeg_s = -2500;
   telemetry_sample.fault = 0;
   telemetry_sample.last_control_sequence = 1;
   assert(enqueueTelemetrySample(telemetry_sample));

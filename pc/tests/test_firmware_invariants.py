@@ -64,6 +64,19 @@ class FirmwareInvariantTests(unittest.TestCase):
         self.assertNotIn('SET_EFFORT', MKS)
 
 
+
+    def test_characterization_imus_are_monitoring_only(self):
+        self.assertIn('#include "KneeImuSensor.h"', UNO)
+        self.assertIn('knee_imu_sensor::begin();', UNO)
+        telemetry = body(UNO, "handleTelemetry")
+        self.assertIn('knee_imu_sensor::read(micros())', telemetry)
+        self.assertIn('if (test_stream_active)', telemetry)
+        control = body(UNO, "serviceControlStream")
+        self.assertNotIn('knee_imu_sensor', control)
+        self.assertNotIn('Wire1', control)
+        loop = body(UNO, "loop")
+        self.assertIn('knee_imu_sensor::service(gateway_mode == GatewayMode::SAFE_IDLE)', loop)
+
     def test_fixed_motor_settings_are_canonical(self):
         self.assertIn("kFixedAlignmentVoltageMv = 2000", UNO)
         self.assertIn("kFixedFocPeriodUs = 250", UNO)

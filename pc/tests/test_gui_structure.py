@@ -59,6 +59,8 @@ class GuiStructureTests(unittest.TestCase):
             self.assertIn(text, self.source)
         self.assertIn("START TEST", self.source)
         self.assertIn("ABORT TEST — RAMP TO ZERO", self.source)
+        self.assertIn('notebook.add(knee_tab, text="Knee angle")', self.source)
+        self.assertIn('"knee_angle_source": "2x_LSM6DSOX_Wire1_Qwiic"', self.source)
         self.assertIn('"START_TEST"', controller_source)
         self.assertIn('"ABORT_TEST"', controller_source)
 

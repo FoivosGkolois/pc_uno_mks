@@ -356,16 +356,27 @@ class RuntimeApp(tk.Tk):
 
         notebook = ttk.Notebook(parent)
         notebook.grid(row=1, column=0, sticky="nsew")
+        characterization_tab = ttk.Frame(notebook)
         current_tab = ttk.Frame(notebook)
         command_tab = ttk.Frame(notebook)
         force_tab = ttk.Frame(notebook)
         knee_tab = ttk.Frame(notebook)
         events_tab = ttk.Frame(notebook)
+        notebook.add(characterization_tab, text="Characterization")
         notebook.add(current_tab, text="DQ current")
-        notebook.add(command_tab, text="Iq target")
-        notebook.add(force_tab, text="Thread force")
+        notebook.add(command_tab, text="Effort / Iq")
+        notebook.add(force_tab, text="Effort / force")
         notebook.add(knee_tab, text="Knee angle")
         notebook.add(events_tab, text="Events")
+
+        self.characterization_fig = Figure(figsize=(8, 6), dpi=100)
+        self.characterization_effort_ax = self.characterization_fig.add_subplot(311)
+        self.characterization_force_ax = self.characterization_fig.add_subplot(312)
+        self.characterization_knee_ax = self.characterization_fig.add_subplot(313)
+        self.characterization_canvas = FigureCanvasTkAgg(
+            self.characterization_fig, master=characterization_tab
+        )
+        self.characterization_canvas.get_tk_widget().pack(fill="both", expand=True)
 
         self.current_fig = Figure(figsize=(8, 5), dpi=100)
         self.current_ax = self.current_fig.add_subplot(111)
@@ -374,7 +385,7 @@ class RuntimeApp(tk.Tk):
 
         self.command_fig = Figure(figsize=(8, 5), dpi=100)
         self.command_ax = self.command_fig.add_subplot(111)
-        self.command_velocity_ax = self.command_ax.twinx()
+        self.command_iq_ax = self.command_ax.twinx()
         self.command_canvas = FigureCanvasTkAgg(self.command_fig, master=command_tab)
         self.command_canvas.get_tk_widget().pack(fill="both", expand=True)
 
@@ -1209,9 +1220,12 @@ class RuntimeApp(tk.Tk):
             self.live_text.delete("1.0", "end")
             self.live_text.insert("end", self.latest_live_text)
             self.last_live_update = now
-        # Do not redraw continuously during acquisition. Collect every 100 Hz
-        # sample, then render the complete high-resolution trace once the final
-        # zero sample arrives. This avoids GUI work competing with serial parsing.
+        # Show acquisition while keeping GUI work bounded. The plot view is
+        # decimated to at most 1500 points and refreshed at 2 Hz; logging and
+        # serial parsing still keep every telemetry sample.
+        if self.plot_active and self.t and now - self.last_plot >= 0.5:
+            self._redraw(live=True)
+            self.last_plot = now
         self.after(50, self._periodic)
 
     def _refresh_pending_done(self, name: str, extra_s: float):
@@ -1234,60 +1248,84 @@ class RuntimeApp(tk.Tk):
                 else:
                     self.status_var.set(f"TIMEOUT WAITING FOR {name}")
 
-    def _redraw(self):
+    def _plot_view(self, values, max_points: int | None = None):
+        t_values = list(self.t)
+        y_values = list(values)
+        if max_points is None or len(t_values) <= max_points:
+            return t_values, y_values
+        step = max(1, len(t_values) // max_points)
+        return t_values[::step], y_values[::step]
+
+    def _redraw(self, live: bool = False):
         if not self.t:
             return
+        max_points = 1500 if live else None
+
+        t_effort, effort = self._plot_view(self.effort_cmd, max_points)
+        _, force = self._plot_view(self.thread_force, max_points)
+        _, knee = self._plot_view(self.knee_angle, max_points)
+
+        # Main characterization view: the three fields requested for each trial.
+        for ax in (
+            self.characterization_effort_ax,
+            self.characterization_force_ax,
+            self.characterization_knee_ax,
+        ):
+            ax.clear()
+        self._style_axis(
+            self.characterization_fig, self.characterization_effort_ax, "", "Effort command"
+        )
+        self._style_axis(
+            self.characterization_fig, self.characterization_force_ax, "", "Thread force [N]"
+        )
+        self._style_axis(
+            self.characterization_fig, self.characterization_knee_ax, "Time [s]", "Knee angle [deg]"
+        )
+        self.characterization_effort_ax.plot(t_effort, effort, linewidth=1.2)
+        self.characterization_effort_ax.set_ylim(-1.05, 1.05)
+        self.characterization_force_ax.plot(t_effort, force, linewidth=1.2)
+        self.characterization_knee_ax.plot(t_effort, knee, linewidth=1.2)
+        for ax in (
+            self.characterization_effort_ax,
+            self.characterization_force_ax,
+            self.characterization_knee_ax,
+        ):
+            ax.margins(x=0.01)
+        self.characterization_fig.tight_layout()
+        self.characterization_canvas.draw_idle()
+
+        t_current, iq_target = self._plot_view(self.iq_target, max_points)
+        _, iq = self._plot_view(self.iq, max_points)
+        _, id_current = self._plot_view(self.id_current, max_points)
         self.current_ax.clear()
         self._style_axis(self.current_fig, self.current_ax, "Time [s]", "Current [A]")
-        self.current_ax.plot(self.t, self.iq_target, label="Iq target", linewidth=1.4)
-        self.current_ax.plot(self.t, self.iq, label="Iq measured", linewidth=1.2)
-        self.current_ax.plot(self.t, self.id_current, label="Id", linewidth=1.0)
+        self.current_ax.plot(t_current, iq_target, label="Iq target", linewidth=1.4)
+        self.current_ax.plot(t_current, iq, label="Iq measured", linewidth=1.2)
+        self.current_ax.plot(t_current, id_current, label="Id", linewidth=1.0)
         self.current_ax.margins(x=0.01)
         self.current_ax.legend(facecolor=PANEL, labelcolor=TEXT)
         self.current_fig.tight_layout()
         self.current_canvas.draw_idle()
 
         self.command_ax.clear()
-        self.command_velocity_ax.clear()
-        self._style_axis(self.command_fig, self.command_ax, "MKS test time [s]", "Iq target [A]")
-
-        # Keep the two physical quantities visually and spatially distinct:
-        # Iq uses the left y-axis; encoder velocity uses the right y-axis.
-        self.command_ax.yaxis.set_label_position("left")
-        self.command_ax.yaxis.tick_left()
-        self.command_ax.set_ylabel("Iq target [A]", color="#1f77b4", labelpad=8)
-        self.command_ax.tick_params(axis="y", colors="#1f77b4")
-
-        self.command_velocity_ax.yaxis.set_label_position("right")
-        self.command_velocity_ax.yaxis.tick_right()
-        self.command_velocity_ax.set_ylabel(
-            "Measured velocity [rad/s]", color="#f2c94c", labelpad=12
-        )
-        self.command_velocity_ax.tick_params(axis="y", colors="#f2c94c")
-        for spine in self.command_velocity_ax.spines.values():
+        self.command_iq_ax.clear()
+        self._style_axis(self.command_fig, self.command_ax, "Time [s]", "Effort command")
+        self.command_ax.set_ylim(-1.05, 1.05)
+        self.command_iq_ax.set_ylabel("Iq target [A]", labelpad=10)
+        self.command_iq_ax.tick_params(axis="y", colors=TEXT)
+        self.command_iq_ax.yaxis.label.set_color(TEXT)
+        for spine in self.command_iq_ax.spines.values():
             spine.set_color(MUTED)
-
-        target_line = self.command_ax.plot(
-            self.t,
-            self.iq_target,
-            label="Iq target [A]",
-            linewidth=1.4,
-            color="#1f77b4",
+        effort_line = self.command_ax.plot(
+            t_effort, effort, label="Effort command", linewidth=1.3
         )[0]
-        displayed_velocity = [
-            value for value in self.velocity
-        ]
-        velocity_line = self.command_velocity_ax.plot(
-            self.t,
-            displayed_velocity,
-            label="Measured velocity [rad/s]",
-            linewidth=1.2,
-            color="#f2c94c",
+        iq_target_line = self.command_iq_ax.plot(
+            t_current, iq_target, label="Iq target [A]", linewidth=1.2
         )[0]
         self.command_ax.margins(x=0.01)
         self.command_ax.legend(
-            [target_line, velocity_line],
-            [target_line.get_label(), velocity_line.get_label()],
+            [effort_line, iq_target_line],
+            [effort_line.get_label(), iq_target_line.get_label()],
             facecolor=PANEL, labelcolor=TEXT,
         )
         self.command_fig.tight_layout()
@@ -1295,17 +1333,17 @@ class RuntimeApp(tk.Tk):
 
         self.force_ax.clear()
         self.force_effort_ax.clear()
-        self._style_axis(self.force_fig, self.force_ax, "MKS test time [s]", "Thread force [N]")
+        self._style_axis(self.force_fig, self.force_ax, "Time [s]", "Thread force [N]")
         self.force_effort_ax.set_ylabel("Effort command", labelpad=10)
         self.force_effort_ax.tick_params(axis="y", colors=TEXT)
         self.force_effort_ax.yaxis.label.set_color(TEXT)
         for spine in self.force_effort_ax.spines.values():
             spine.set_color(MUTED)
         force_line = self.force_ax.plot(
-            self.t, self.thread_force, label="Thread force [N]", linewidth=1.3
+            t_effort, force, label="Thread force [N]", linewidth=1.3
         )[0]
         effort_line = self.force_effort_ax.plot(
-            self.t, self.effort_cmd, label="Effort command", linewidth=1.1
+            t_effort, effort, label="Effort command", linewidth=1.1
         )[0]
         self.force_effort_ax.set_ylim(-1.05, 1.05)
         self.force_ax.margins(x=0.01)
@@ -1318,8 +1356,8 @@ class RuntimeApp(tk.Tk):
         self.force_canvas.draw_idle()
 
         self.knee_ax.clear()
-        self._style_axis(self.knee_fig, self.knee_ax, "MKS test time [s]", "Knee angle [deg]")
-        self.knee_ax.plot(self.t, self.knee_angle, label="Knee angle [deg]", linewidth=1.3)
+        self._style_axis(self.knee_fig, self.knee_ax, "Time [s]", "Knee angle [deg]")
+        self.knee_ax.plot(t_effort, knee, label="Knee angle [deg]", linewidth=1.3)
         self.knee_ax.margins(x=0.01)
         self.knee_ax.legend(facecolor=PANEL, labelcolor=TEXT)
         self.knee_fig.tight_layout()

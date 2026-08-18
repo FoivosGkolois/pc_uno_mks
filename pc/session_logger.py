@@ -109,6 +109,24 @@ def _safe_label(value: str) -> str:
     return normalized.strip("_") or "trial"
 
 
+def _trial_mode(config: dict[str, object], label: str) -> str:
+    value = str(config.get("test_mode", label)).strip().lower()
+    value = re.sub(r"_?trial$", "", value)
+    return _safe_label(value).lower()
+
+
+def _next_trial_number(day_folder: Path) -> int:
+    highest = 0
+    if day_folder.exists():
+        for child in day_folder.iterdir():
+            if not child.is_dir():
+                continue
+            match = re.match(r"trial_(\d+)_", child.name, flags=re.IGNORECASE)
+            if match:
+                highest = max(highest, int(match.group(1)))
+    return highest + 1
+
+
 class SessionLogger:
     def __init__(self, root: Path):
         self.root = root
@@ -130,11 +148,25 @@ class SessionLogger:
 
     def start(self, config: dict[str, object], label: str = "trial") -> Path:
         self.close()
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        self.folder = self.root / f"{stamp}_{_safe_label(label)}"
-        self.folder.mkdir(parents=True, exist_ok=False)
+        now = datetime.now()
+        day_folder = self.root / now.strftime("%d_%m_%Y")
+        day_folder.mkdir(parents=True, exist_ok=True)
+        trial_number = _next_trial_number(day_folder)
+        mode = _trial_mode(config, label)
+        self.folder = day_folder / (
+            f"trial_{trial_number}_{now.strftime('%H%M')}_{mode}"
+        )
+        self.folder.mkdir(parents=False, exist_ok=False)
+
+        snapshot = dict(config)
+        snapshot.update({
+            "recording_date": now.strftime("%d_%m_%Y"),
+            "recording_time": now.strftime("%H:%M:%S"),
+            "trial_number": trial_number,
+            "trial_mode": mode,
+        })
         (self.folder / "config_snapshot.json").write_text(
-            json.dumps(config, indent=2), encoding="utf-8"
+            json.dumps(snapshot, indent=2), encoding="utf-8"
         )
         self.events_handle = (self.folder / "events.log").open("a", encoding="utf-8")
         self.telemetry_handle = (self.folder / "telemetry.csv").open(

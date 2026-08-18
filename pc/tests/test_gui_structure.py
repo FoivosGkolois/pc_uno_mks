@@ -59,7 +59,9 @@ class GuiStructureTests(unittest.TestCase):
             self.assertIn(text, self.source)
         self.assertIn("START TEST", self.source)
         self.assertIn("ABORT TEST — RAMP TO ZERO", self.source)
+        self.assertIn('notebook.add(characterization_tab, text="Characterization")', self.source)
         self.assertIn('notebook.add(knee_tab, text="Knee angle")', self.source)
+        self.assertIn('notebook.add(force_tab, text="Effort / force")', self.source)
         self.assertIn('"knee_angle_source": "2x_LSM6DSOX_Wire1_Qwiic"', self.source)
         self.assertIn('"START_TEST"', controller_source)
         self.assertIn('"ABORT_TEST"', controller_source)
@@ -90,6 +92,17 @@ class GuiStructureTests(unittest.TestCase):
         self.assertIn("MotorCommandInterface", self.source)
         for command in ("CONFIG_INIT", "INIT_FOC", "APPLY_PI", "ENABLE", "DISABLE", "STOP", "RESET_FAULT"):
             self.assertIn(f'"{command}"', interface_source)
+
+    def test_characterization_fields_are_connected_to_live_plots(self):
+        for token in (
+            "self.effort_cmd.append(effort_cmd)",
+            "self.thread_force.append(thread_force_N)",
+            "self.knee_angle.append(",
+            "self._redraw(live=True)",
+            "Effort command",
+            "Thread force [N]",
+        ):
+            self.assertIn(token, self.source)
 
     def test_keepalive_exists(self):
         serial_source = SERIAL_CLIENT.read_text(encoding="utf-8")

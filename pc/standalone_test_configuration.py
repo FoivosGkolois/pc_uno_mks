@@ -27,6 +27,7 @@ class StandaloneTestConfiguration:
     test_duration_s: float = 1.5
     current_slew_a_s: float = 0.3
     mode: str = "Legacy"
+    bypass_slew: bool = False
 
     pulse_effort: float = 0.5
     pulse_hold_s: float = 1.0
@@ -48,6 +49,7 @@ class StandaloneTestConfiguration:
         return cls(
             mode=cfg.test_mode,
             current_slew_a_s=cfg.current_slew_a_s,
+            bypass_slew=cfg.bypass_slew,
             effort=cfg.effort,
             test_duration_s=cfg.test_duration_s,
             pulse_effort=cfg.pulse_effort,
@@ -71,6 +73,7 @@ class StandaloneTestConfiguration:
         common = {
             "mode": mode,
             "slew_ma_s": milli(self.current_slew_a_s),
+            "bypass_slew": int(self.bypass_slew),
         }
 
         if self.mode == "Legacy":

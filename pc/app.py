@@ -280,6 +280,13 @@ class RuntimeApp(tk.Tk):
 
         self._entry(manual, 1, "iq_limit_a", "User Iq limit [A]")
         self._entry(manual, 2, "current_slew_a_s", "Ramp Iq slew [A/s]")
+        self.bypass_slew = tk.BooleanVar(value=False)
+        self.vars["bypass_slew"] = self.bypass_slew
+        ttk.Checkbutton(
+            manual,
+            text="Bypass slew — Step command",
+            variable=self.bypass_slew,
+        ).grid(row=2, column=2, sticky="w", padx=(2, 6), pady=3)
 
         self.profile_frames: dict[str, ttk.Frame] = {}
 
@@ -440,6 +447,8 @@ class RuntimeApp(tk.Tk):
         for key, value in self.cfg.to_dict().items():
             if key == "link_dq":
                 self.link_dq.set(bool(value))
+            elif key == "bypass_slew":
+                self.bypass_slew.set(bool(value))
             elif key == "test_mode":
                 self.test_mode.set(str(value))
             elif key in self.vars:
@@ -462,6 +471,7 @@ class RuntimeApp(tk.Tk):
             test_duration_s=float(self.vars["test_duration_s"].get()),
             iq_limit_a=float(self.vars["iq_limit_a"].get()),
             current_slew_a_s=float(self.vars["current_slew_a_s"].get()),
+            bypass_slew=bool(self.bypass_slew.get()),
             pulse_effort=float(self.vars["pulse_effort"].get()),
             pulse_hold_s=float(self.vars["pulse_hold_s"].get()),
             pulse_zero_s=float(self.vars["pulse_zero_s"].get()),

@@ -101,6 +101,7 @@ struct UsbCommand {
   uint32_t pulse_count = 0;
   int32_t iq_limit_ma = 0;
   int32_t slew_ma_s = 0;
+  int32_t bypass_slew = 0;
   int32_t command_sign = 0;
   bool has_id = false;
   bool has_name = false;
@@ -259,6 +260,7 @@ uint32_t last_control_frame_us = 0;
 uint32_t last_mks_packet_ms = 0;
 bool mks_packet_seen = false;
 bool test_start_event_pending = false;
+bool test_bypass_slew = false;
 
 uint32_t link_tx_errors = 0;
 uint32_t transaction_timeouts = 0;
@@ -829,6 +831,7 @@ void resetTestAndTarget() {
   if (test_stream_active) finishTestStream();
   standalone_test_controller.reset();
   test_start_event_pending = false;
+  test_bypass_slew = false;
   motor_backend.resetTarget();
   last_control_us = micros();
   next_control_us = last_control_us;
@@ -937,6 +940,7 @@ bool parseUsbCommand(char* line, UsbCommand& out) {
     else if (strcmp(key, "pulse_count") == 0) pc_ascii::parseUnsigned32(value, out.pulse_count);
     else if (strcmp(key, "iq_limit_ma") == 0) pc_ascii::parseSigned32(value, out.iq_limit_ma);
     else if (strcmp(key, "slew_ma_s") == 0) pc_ascii::parseSigned32(value, out.slew_ma_s);
+    else if (strcmp(key, "bypass_slew") == 0) pc_ascii::parseSigned32(value, out.bypass_slew);
     else if (strcmp(key, "command_sign") == 0) pc_ascii::parseSigned32(value, out.command_sign);
   }
   return out.has_id && out.has_name;
@@ -1110,6 +1114,11 @@ void handleControlCommand(const UsbCommand& cmd) {
       return;
     }
 
+    if (cmd.bypass_slew < 0 || cmd.bypass_slew > 1) {
+      sendUsbNack(cmd.id, cmd.name, "BYPASS_SLEW_RANGE");
+      return;
+    }
+
     const standalone_test::TestMode mode =
         static_cast<standalone_test::TestMode>(cmd.mode);
     switch (mode) {
@@ -1214,6 +1223,7 @@ void handleControlCommand(const UsbCommand& cmd) {
       return;
     }
 
+    test_bypass_slew = cmd.bypass_slew != 0;
     resetTestStream();
     test_start_event_pending = true;
     updateSharedPcKeepalive();
@@ -1842,7 +1852,11 @@ void serviceControlStream() {
       standalone_test_controller.active() &&
       standalone_test_controller.mode() == standalone_test::TestMode::SINE &&
       standalone_test_controller.phase() == standalone_test::TestPhase::SINE_ACTIVE;
-  motor_backend.service(dt_us, !sine_active);
+  const bool abort_ramp_active = standalone_test_controller.cancelled();
+  const bool bypass_profile_slew =
+      standalone_test_controller.active() && test_bypass_slew && !abort_ramp_active;
+  motor_backend.service(dt_us,
+                        abort_ramp_active || (!bypass_profile_slew && !sine_active));
 
   uint8_t payload[binary_link::kControlPayloadSize]{};
   Encoder encoder(payload, sizeof(payload));

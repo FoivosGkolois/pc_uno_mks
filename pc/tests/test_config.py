@@ -18,6 +18,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg.effort, 0.0)
         self.assertLessEqual(cfg.iq_limit_a, 1.0)
         self.assertEqual(cfg.test_duration_s, 1.5)
+        self.assertFalse(cfg.bypass_slew)
 
     def test_link_dq_mirrors(self):
         cfg = ToolConfig(link_dq=True, p_q=12.0, i_q=3.0, tf_q_s=0.001)

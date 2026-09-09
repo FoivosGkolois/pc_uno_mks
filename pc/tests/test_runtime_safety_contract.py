@@ -74,9 +74,17 @@ class RuntimeSafetyContractTests(unittest.TestCase):
         self.assertIn('"effort_milli": milli(self.effort)', STANDALONE_TEST_CONFIG)
         self.assertIn('"duration_ms": round(self.test_duration_s * 1000.0)', STANDALONE_TEST_CONFIG)
         self.assertIn('"slew_ma_s": milli(self.current_slew_a_s)', STANDALONE_TEST_CONFIG)
+        self.assertIn('"bypass_slew": int(self.bypass_slew)', STANDALONE_TEST_CONFIG)
         self.assertNotIn("iq_limit_a", STANDALONE_TEST_CONFIG)
         self.assertNotIn("IQ_LIMIT_EXCEEDS_ENABLED_CEILING", UNO)
         self.assertIn("motor_backend.configureProfile(cmd.iq_limit_ma, cmd.slew_ma_s)", UNO)
+
+
+    def test_slew_bypass_preserves_abort_ramp_to_zero(self):
+        stream = function_body(UNO, "serviceControlStream")
+        self.assertIn("test_bypass_slew", stream)
+        self.assertIn("standalone_test_controller.cancelled()", stream)
+        self.assertIn("abort_ramp_active || (!bypass_profile_slew && !sine_active)", stream)
 
     def test_events_are_best_effort_and_request_responses_are_cached(self):
         self.assertIn("uint16_t event_sequence = 0", MKS)

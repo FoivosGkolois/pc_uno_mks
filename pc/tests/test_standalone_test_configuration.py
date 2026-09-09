@@ -19,6 +19,7 @@ def test_legacy_configuration_preserves_existing_payload_with_explicit_mode():
         "effort_milli": -750,
         "duration_ms": 2500,
         "slew_ma_s": 6000,
+        "bypass_slew": 0,
     }
     assert not hasattr(test_cfg, "voltage_limit_v")
     assert not hasattr(test_cfg, "iq_limit_a")
@@ -34,6 +35,7 @@ def test_pulse_payload_contains_only_pulse_parameters_and_common_slew():
     assert cfg.start_fields() == {
         "mode": 1,
         "slew_ma_s": 1200,
+        "bypass_slew": 0,
         "effort_milli": -400,
         "duration_ms": 1500,
         "zero_ms": 750,
@@ -49,6 +51,7 @@ def test_staircase_payload_contains_max_step_and_hold():
     assert cfg.start_fields() == {
         "mode": 2,
         "slew_ma_s": 2000,
+        "bypass_slew": 0,
         "max_effort_milli": -800,
         "step_milli": 250,
         "duration_ms": 2000,
@@ -64,8 +67,14 @@ def test_sine_payload_contains_amplitude_frequency_duration_and_offset():
     assert cfg.start_fields() == {
         "mode": 3,
         "slew_ma_s": 3000,
+        "bypass_slew": 0,
         "amplitude_milli": 400,
         "frequency_millihz": 1250,
         "duration_ms": 8000,
         "offset_milli": 500,
     }
+
+
+def test_bypass_slew_is_encoded_as_explicit_step_request():
+    cfg = StandaloneTestConfiguration(bypass_slew=True)
+    assert cfg.start_fields()["bypass_slew"] == 1

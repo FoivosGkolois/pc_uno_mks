@@ -24,6 +24,7 @@ class ToolConfig:
     test_duration_s: float = 1.5
     iq_limit_a: float = 1.0
     current_slew_a_s: float = 0.3
+    bypass_slew: bool = False
 
     # Repeated pulse profile.
     pulse_effort: float = 0.5
@@ -56,6 +57,7 @@ class ToolConfig:
 
         numeric = asdict(self)
         numeric.pop("link_dq")
+        numeric.pop("bypass_slew")
         numeric.pop("test_mode")
         for key, value in numeric.items():
             if not isinstance(value, (int, float)) or not math.isfinite(float(value)):

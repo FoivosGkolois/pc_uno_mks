@@ -55,6 +55,7 @@ class GuiStructureTests(unittest.TestCase):
             "Step hold after Iq target [s]",
             "Amplitude", "Frequency [Hz]", "Active sine duration [s]",
             "Effort offset [-1, +1]", "fixed 2 s stabilization",
+            "Bypass slew — Step command",
         ):
             self.assertIn(text, self.source)
         self.assertIn("START TEST", self.source)

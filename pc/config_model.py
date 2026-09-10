@@ -81,7 +81,7 @@ class ToolConfig:
             raise ValueError("Test hold duration must be 0.2–120 s")
         if not 0.05 <= self.iq_limit_a <= 7.0:
             raise ValueError("Iq limit must be 0.05–7.0 A")
-        if not 0.01 <= self.current_slew_a_s <= 200.0:
+        if not 0.01 <= self.current_slew_a_s <= 1000:
             raise ValueError("Iq slew must be 0.01–200 A/s")
 
         if not -1.0 <= self.pulse_effort <= 1.0:
